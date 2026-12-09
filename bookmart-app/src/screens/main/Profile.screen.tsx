@@ -6,7 +6,7 @@ import { rem, rf } from "@/utils/responsive";
 import { Feather, Ionicons, MaterialCommunityIcons } from "@expo/vector-icons";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { useNavigation, router, useFocusEffect } from "expo-router";
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Image } from "expo-image";
 import { LinearGradient } from "expo-linear-gradient";
 import * as SecureStore from "expo-secure-store";
@@ -98,6 +98,7 @@ const formatNumber = (num?: number) => {
 
 const ProfileScreen = () => {
   const insets = useSafeAreaInsets();
+  const queryClient = useQueryClient();
   const navigation = useNavigation<any>();
   const [menuVisible, setMenuVisible] = useState(false);
   const [ispublic, setIsPublic] = useState(true);
@@ -168,6 +169,8 @@ const ProfileScreen = () => {
       await SecureStore.deleteItemAsync("accessToken");
       await SecureStore.deleteItemAsync("refreshToken");
       await AsyncStorage.removeItem("@bookmart:is_logged_in");
+      // Drop the previous user's cached profile, listings, wishlist, etc.
+      queryClient.clear();
 
       router.replace("/(auth)/login");
     }
@@ -263,11 +266,7 @@ const ProfileScreen = () => {
         ) : (
           <View style={styles.profileInfoRow}>
             {userProfile?.image ? (
-              <Image
-                source={{ uri: userProfile.image }}
-                contentFit="cover"
-                style={styles.avatarPlaceholder}
-              />
+              <Image source={{ uri: userProfile.image }} contentFit="cover" style={styles.avatarPlaceholder} />
             ) : (
               <View style={[styles.avatarPlaceholder, styles.avatarInitialsContainer]}>
                 <Text style={styles.avatarInitialsText}>{getInitials(userProfile?.full_name)}</Text>
@@ -275,7 +274,9 @@ const ProfileScreen = () => {
             )}
             <View style={styles.profileDetails}>
               <View style={styles.nameRow}>
-                <Text style={styles.profileName} numberOfLines={1}>{userProfile?.full_name || "User"}</Text>
+                <Text style={styles.profileName} numberOfLines={1}>
+                  {userProfile?.full_name || "User"}
+                </Text>
                 <View style={styles.topSellerBadge}>
                   <Ionicons name="shield-checkmark" size={12} color={COLORS.black} />
                   <Text style={styles.topSellerText}>Top Seller</Text>
@@ -283,7 +284,9 @@ const ProfileScreen = () => {
               </View>
               <View style={styles.infoRow}>
                 <Ionicons name="location-outline" size={14} color={COLORS.text} />
-                <Text style={styles.infoText} numberOfLines={1}>{userProfile?.city_location || "N/A"}</Text>
+                <Text style={styles.infoText} numberOfLines={1}>
+                  {userProfile?.city_location || "N/A"}
+                </Text>
               </View>
             </View>
           </View>

@@ -157,3 +157,27 @@ class ProfileOnboardingTests(APITestCase):
         fields = self.user.profile.personalization_fields
         self.assertEqual(fields["user_role"], "BOOK_LOVER")
         self.assertEqual(fields["book_preferences"], "COMPETETIVE")
+
+
+class PublicProfileTests(APITestCase):
+    def setUp(self):
+        self.seller = User.objects.create_user(email="seller9@example.com", full_name="Seller Nine", password="testpassword123")
+        self.viewer = User.objects.create_user(email="viewer9@example.com", full_name="Viewer", password="testpassword123")
+        self.client.force_authenticate(user=self.viewer)
+
+    def test_lookup_by_user_id_hides_private_fields(self):
+        response = self.client.get(f"/api/v1/core/profile/user/{self.seller.id}/")
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.data["user_id"], self.seller.id)
+        self.assertEqual(response.data["full_name"], "Seller Nine")
+        self.assertIn("joined", response.data)
+        self.assertNotIn("email", response.data)
+        self.assertNotIn("date_of_birth", response.data)
+
+    def test_retrieve_other_profile_hides_email(self):
+        response = self.client.get(f"/api/v1/core/profile/{self.seller.profile.id}/")
+        self.assertEqual(response.status_code, 200)
+        self.assertNotIn("email", response.data)
+
+    def test_unknown_user_is_404(self):
+        self.assertEqual(self.client.get("/api/v1/core/profile/user/999999/").status_code, 404)

@@ -50,11 +50,15 @@ const AnalyticsScreen = () => {
     isLoading: isLoadingListings,
     refetch: refetchListings,
   } = useQuery({
-    queryKey: ["all-listings"],
+    queryKey: ["all-listings", userProfile?.user_id],
     queryFn: async () => {
-      const response = await api.get("/api/v1/marketplace/listings/");
+      // Only this seller's listings (all statuses), not the first page of everyone's.
+      const response = await api.get("/api/v1/marketplace/listings/", {
+        params: { seller: userProfile.user_id, page_size: 100 },
+      });
       return response.data;
     },
+    enabled: !!userProfile?.user_id,
   });
 
   useFocusEffect(
@@ -283,7 +287,11 @@ const AnalyticsScreen = () => {
                 <Text style={styles.sectionTitle}>Performance</Text>
                 <Text style={styles.performanceSubtitle}>
                   {metricSubtitleMap[selectedMetric]} ·{" "}
-                  {selectedTimeframe === "daily" ? "Today" : selectedTimeframe === "weekly" ? "This Week" : "This Month"}
+                  {selectedTimeframe === "daily"
+                    ? "Today"
+                    : selectedTimeframe === "weekly"
+                      ? "This Week"
+                      : "This Month"}
                 </Text>
               </View>
               <View style={styles.segmentControl}>
@@ -291,7 +299,9 @@ const AnalyticsScreen = () => {
                   style={[styles.segmentBtn, selectedTimeframe === "daily" && styles.segmentBtnActive]}
                   onPress={() => setSelectedTimeframe("daily")}
                 >
-                  <Text style={[styles.segmentText, selectedTimeframe === "daily" && styles.segmentTextActive]}>Day</Text>
+                  <Text style={[styles.segmentText, selectedTimeframe === "daily" && styles.segmentTextActive]}>
+                    Day
+                  </Text>
                 </TouchableOpacity>
                 <TouchableOpacity
                   style={[styles.segmentBtn, selectedTimeframe === "weekly" && styles.segmentBtnActive]}
@@ -383,7 +393,9 @@ const AnalyticsScreen = () => {
             <View style={styles.listContainer}>
               {topPerformingBooks.length === 0 ? (
                 <View style={styles.emptyContainer}>
-                  <Text style={styles.emptyText}>No books listed yet. Your active listing analytics will show up here.</Text>
+                  <Text style={styles.emptyText}>
+                    No books listed yet. Your active listing analytics will show up here.
+                  </Text>
                 </View>
               ) : (
                 topPerformingBooks.map((book) => (

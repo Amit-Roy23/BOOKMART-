@@ -10,9 +10,9 @@ import { router, useNavigation } from "expo-router";
 import { Image } from "expo-image";
 import { StatusBar } from "expo-status-bar";
 import React, { useCallback, useMemo, useState } from "react";
-import { ScrollView, StyleSheet, Text, TouchableOpacity, View } from "react-native";
+import { ScrollView, Share, StyleSheet, Text, TouchableOpacity, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "@/api/clients";
 
 const CollegeBookCard = ({ book }: { book: any }) => {
@@ -120,13 +120,18 @@ const CollegeInsightsScreen = () => {
     },
   });
 
-  // Fetch real listings
+  const userCollege = userProfile?.college ?? null;
+
+  // Listings by sellers from the user's college (backend `college` filter)
   const { data: listingsData } = useQuery({
-    queryKey: ["all-listings"],
+    queryKey: ["all-listings", "college", userCollege?.id],
     queryFn: async () => {
-      const response = await api.get("/api/v1/marketplace/listings/");
+      const response = await api.get("/api/v1/marketplace/listings/", {
+        params: { college: userCollege.id, page_size: 100 },
+      });
       return response.data;
     },
+    enabled: !!userCollege?.id,
   });
 
   // Fetch real colleges
@@ -146,21 +151,33 @@ const CollegeInsightsScreen = () => {
     return Array.isArray(collegesData) ? collegesData : collegesData?.results || [];
   }, [collegesData]);
 
-  const userCollege = userProfile?.college || (colleges.length > 0 ? colleges[0] : null);
+  // Listed-book count for each of the first five colleges
+  const topColleges = colleges.slice(0, 5);
+  const collegeCounts = useQueries({
+    queries: topColleges.map((college: any) => ({
+      queryKey: ["college-listing-count", college.id],
+      queryFn: async () => {
+        const response = await api.get("/api/v1/marketplace/listings/", {
+          params: { college: college.id, page_size: 1 },
+        });
+        return (response.data?.count as number) ?? 0;
+      },
+    })),
+  });
 
   const collegeBooks = useMemo(() => {
     if (!userCollege || allListings.length === 0) return [];
-    const collegeId = userCollege.id;
-    return allListings
-      .filter((item: any) => item.seller?.profile?.college?.id === collegeId)
-      .map((item: any) => ({
-        id: String(item.id),
-        title: item.book?.title || item.title || "Untitled Book",
-        author: item.book?.authors?.map((a: any) => (typeof a === "string" ? a : a.name)).join(", ") || "Unknown Author",
-        price: typeof item.price === "number" ? item.price : parseFloat(item.price) || 0,
-        coverUri: item.listing_images?.[0]?.image_url || item.book?.cover_url || "https://images.unsplash.com/photo-1543002588-bfa74002ed7e?w=300&h=440&fit=crop",
-        views: item.views_count || 0,
-      }));
+    return allListings.map((item: any) => ({
+      id: String(item.id),
+      title: item.book?.title || item.title || "Untitled Book",
+      author: item.book?.authors?.map((a: any) => (typeof a === "string" ? a : a.name)).join(", ") || "Unknown Author",
+      price: typeof item.price === "number" ? item.price : parseFloat(item.price) || 0,
+      coverUri:
+        item.listing_images?.[0]?.image_url ||
+        item.book?.cover_url ||
+        "https://images.unsplash.com/photo-1543002588-bfa74002ed7e?w=300&h=440&fit=crop",
+      views: item.views_count || 0,
+    }));
   }, [allListings, userCollege]);
 
   const totalCollegeViews = useMemo(() => {
@@ -240,8 +257,8 @@ const CollegeInsightsScreen = () => {
         </View>
 
         <View style={styles.leaderboardList}>
-          {colleges.slice(0, 5).map((college: any, index: number) => {
-            const count = allListings.filter((l: any) => l.seller?.profile?.college?.id === college.id).length;
+          {topColleges.map((college: any, index: number) => {
+            const count = Number(collegeCounts[index]?.data ?? 0);
             return (
               <View key={college.id} style={styles.leaderboardItem}>
                 <Text style={styles.rankText}>{index + 1}</Text>
@@ -295,12 +312,17 @@ const CollegeInsightsScreen = () => {
           </View>
           <View style={styles.inviteInfo}>
             <Text style={styles.inviteTitle}>Invite More Students</Text>
-            <Text style={styles.inviteDesc}>
-              Help more students from your college discover and buy & sell books.
-            </Text>
+            <Text style={styles.inviteDesc}>Help more students from your college discover and buy & sell books.</Text>
           </View>
           <Button
             title="Invite"
+            onPress={() =>
+              Share.share({
+                message: `Join me on BookMart to buy and sell second-hand books${
+                  userCollege ? ` at ${userCollege.name}` : ""
+                }!`,
+              }).catch(() => {})
+            }
             style={styles.inviteBtn}
             textStyle={styles.inviteBtnText}
             icon={<Ionicons name="share-social" size={12} color={COLORS.white} />}
@@ -597,6 +619,8 @@ const styles = StyleSheet.create({
     color: COLORS.textMuted,
   },
   inviteBtn: {
+    width: "auto",
+    marginLeft: SPACING.sm,
     paddingHorizontal: 12,
     paddingVertical: 6,
     height: 32,

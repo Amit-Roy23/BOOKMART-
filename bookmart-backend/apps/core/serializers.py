@@ -62,6 +62,28 @@ class ProfileResponseSerializer(serializers.ModelSerializer):
         ).count()
 
 
+class PublicProfileSerializer(ProfileResponseSerializer):
+    """Another user's profile: no email or date of birth."""
+
+    joined = serializers.DateTimeField(source="user.created_at", read_only=True)
+
+    class Meta(ProfileResponseSerializer.Meta):
+        fields = [
+            "id",
+            "user_id",
+            "full_name",
+            "image",
+            "phone_number",
+            "bio",
+            "college",
+            "city_location",
+            "joined",
+            "profile_views",
+            "whatsapp_contacts",
+            "active_listings_count",
+        ]
+
+
 class ProfileUpdateSerializer(serializers.ModelSerializer):
     full_name = serializers.CharField(source="user.full_name", required=False)
 
