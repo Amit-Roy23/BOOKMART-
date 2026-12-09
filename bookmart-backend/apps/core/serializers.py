@@ -126,6 +126,9 @@ class ProfileOnboardingSerializer(serializers.ModelSerializer):
         queryset=College.objects.all(),
         source="college",
         write_only=True,
+        # Only students and teachers pick a college; professionals and book lovers have none.
+        required=False,
+        allow_null=True,
     )
 
     class Meta:
@@ -136,6 +139,21 @@ class ProfileOnboardingSerializer(serializers.ModelSerializer):
             "college_id",
             "book_preferences",
         ]
+
+    # Values older app builds sent before they matched the choices above.
+    LEGACY_ALIASES = {
+        "user_role": {"LOVER": "BOOK_LOVER"},
+        "book_preferences": {"COMPETITIVE": "COMPETETIVE", "COMICS": "COMIC"},
+    }
+
+    def to_internal_value(self, data):
+        if hasattr(data, "copy"):
+            data = data.copy()
+            for field, aliases in self.LEGACY_ALIASES.items():
+                value = data.get(field)
+                if isinstance(value, str) and value.upper() in aliases:
+                    data[field] = aliases[value.upper()]
+        return super().to_internal_value(data)
 
     def update(self, instance, validated_data):
         # Remove non-model fields

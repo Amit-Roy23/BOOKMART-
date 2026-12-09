@@ -172,6 +172,14 @@ if DEBUG:
     except ImportError:
         pass
 
+# Social sign-in: tokens are verified with Google / Facebook before anyone is logged in.
+GOOGLE_CLIENT_IDS = [c.strip() for c in os.getenv("GOOGLE_CLIENT_IDS", "").split(",") if c.strip()]
+FACEBOOK_APP_ID = os.getenv("FACEBOOK_APP_ID", "")
+FACEBOOK_APP_SECRET = os.getenv("FACEBOOK_APP_SECRET", "")
+# Local development only: accept the app's "Dev Mode" test sign-in without a provider token.
+# Ignored unless DEBUG is on, and off unless explicitly enabled.
+SOCIAL_LOGIN_DEV_BYPASS = DEBUG and os.getenv("SOCIAL_LOGIN_DEV_BYPASS", "False").lower() in ("true", "1", "t")
+
 # CORS Settings
 cors_origins_env = os.getenv("CORS_ALLOWED_ORIGINS")
 if cors_origins_env:

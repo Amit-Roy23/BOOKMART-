@@ -1,5 +1,8 @@
+from unittest.mock import MagicMock, patch
+
 from django.contrib.auth import get_user_model
 from django.core.cache import cache
+from django.test import override_settings
 from django.urls import reverse
 from rest_framework import status
 from rest_framework.test import APITestCase
@@ -71,96 +74,125 @@ class PasswordResetTests(APITestCase):
         self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
 
 
+GOOGLE_CLIENT_ID = "web-client.apps.googleusercontent.com"
+
+
+def google_tokeninfo(sub="google-sub-12345", email="socialuser@example.com", aud=GOOGLE_CLIENT_ID, verified="true"):
+    response = MagicMock(status_code=200)
+    response.json.return_value = {
+        "iss": "https://accounts.google.com",
+        "aud": aud,
+        "sub": sub,
+        "email": email,
+        "email_verified": verified,
+        "name": "Google User",
+    }
+    return response
+
+
+@override_settings(
+    GOOGLE_CLIENT_IDS=[GOOGLE_CLIENT_ID],
+    FACEBOOK_APP_ID="fb-app",
+    FACEBOOK_APP_SECRET="fb-secret",
+    SOCIAL_LOGIN_DEV_BYPASS=False,
+)
 class SocialAuthenticationTests(APITestCase):
     def setUp(self):
         cache.clear()
         self.social_url = reverse("social-login")
         self.email = "socialuser@example.com"
-        self.provider_id = "google-oauth2-id-12345"
+        self.provider_id = "google-sub-12345"
 
-    def test_social_login_signup_new_user(self):
-        payload = {
-            "provider": "GOOGLE",
-            "provider_id": self.provider_id,
-            "email": self.email,
-            "full_name": "Google User",
-        }
-        response = self.client.post(self.social_url, payload)
+    @patch("apps.authentication.social.requests.get")
+    def test_social_login_signup_new_user(self, mock_get):
+        mock_get.return_value = google_tokeninfo()
+        response = self.client.post(self.social_url, {"provider": "GOOGLE", "token": "valid-id-token"})
         self.assertEqual(response.status_code, status.HTTP_200_OK)
         self.assertIn("tokens", response.data)
         self.assertEqual(response.data["user"]["email"], self.email)
         self.assertEqual(response.data["user"]["provider"], "GOOGLE")
 
-        # Verify user created in DB
+        # Identity comes from the verified token
         user = User.objects.get(email=self.email)
         self.assertEqual(user.provider, "GOOGLE")
         self.assertEqual(user.provider_id, self.provider_id)
         self.assertTrue(user.email_verified)
+        self.assertEqual(mock_get.call_args.kwargs["params"], {"id_token": "valid-id-token"})
 
-    def test_social_login_existing_user_same_provider(self):
-        # Create existing social user
-        user = User.objects.create(
+    @patch("apps.authentication.social.requests.get")
+    def test_social_login_existing_user_same_provider(self, mock_get):
+        mock_get.return_value = google_tokeninfo()
+        User.objects.create(
             email=self.email,
             full_name="Google User",
             provider="GOOGLE",
             provider_id=self.provider_id,
             email_verified=True,
         )
-        user.set_unusable_password()
-        user.save()
-
-        payload = {
-            "provider": "GOOGLE",
-            "provider_id": self.provider_id,
-            "email": self.email,
-        }
-        response = self.client.post(self.social_url, payload)
+        response = self.client.post(self.social_url, {"provider": "GOOGLE", "token": "valid-id-token"})
         self.assertEqual(response.status_code, status.HTTP_200_OK)
         self.assertIn("tokens", response.data)
 
-    def test_social_login_link_native_account(self):
-        # Create normal email user
-        user = User.objects.create_user(
-            email=self.email,
-            password="somepassword123",
-            full_name="Native User",
-        )
-        # Not verified initially
+    @patch("apps.authentication.social.requests.get")
+    def test_social_login_link_native_account(self, mock_get):
+        mock_get.return_value = google_tokeninfo()
+        user = User.objects.create_user(email=self.email, password="somepassword123", full_name="Native User")
         self.assertFalse(user.email_verified)
 
-        payload = {
-            "provider": "FACEBOOK",
-            "provider_id": "fb-id-98765",
-            "email": self.email,
-        }
-        response = self.client.post(self.social_url, payload)
+        response = self.client.post(self.social_url, {"provider": "GOOGLE", "token": "valid-id-token"})
         self.assertEqual(response.status_code, status.HTTP_200_OK)
 
-        # Verify account was linked and verified
         user.refresh_from_db()
-        self.assertEqual(user.provider, "FACEBOOK")
-        self.assertEqual(user.provider_id, "fb-id-98765")
+        self.assertEqual(user.provider, "GOOGLE")
+        self.assertEqual(user.provider_id, self.provider_id)
         self.assertTrue(user.email_verified)
 
-    def test_social_login_conflict_different_social_provider(self):
-        # Create existing Google user
-        user = User.objects.create(
-            email=self.email,
-            full_name="Google User",
-            provider="GOOGLE",
-            provider_id=self.provider_id,
-            email_verified=True,
+    @patch("apps.authentication.social.requests.get")
+    def test_social_login_conflict_different_social_provider(self, mock_get):
+        User.objects.create(
+            email=self.email, full_name="Google User", provider="GOOGLE", provider_id=self.provider_id
         )
-        user.save()
+        debug = MagicMock(status_code=200)
+        debug.json.return_value = {"data": {"is_valid": True, "app_id": "fb-app"}}
+        me = MagicMock(status_code=200)
+        me.json.return_value = {"id": "fb-id-98765", "email": self.email, "name": "FB User"}
+        mock_get.side_effect = [debug, me]
 
-        # Try logging in with FACEBOOK provider
-        payload = {
-            "provider": "FACEBOOK",
-            "provider_id": "fb-id-98765",
-            "email": self.email,
-        }
-        response = self.client.post(self.social_url, payload)
+        response = self.client.post(self.social_url, {"provider": "FACEBOOK", "token": "fb-access-token"})
         self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+
+    def test_claimed_email_without_token_is_rejected(self):
+        """Nobody can sign in as an existing user just by sending their email."""
+        victim = User.objects.create_user(email=self.email, password="victim-pass-123", full_name="Victim")
+        response = self.client.post(
+            self.social_url,
+            {"provider": "GOOGLE", "provider_id": "attacker", "email": self.email},
+        )
+        self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+        self.assertNotIn("tokens", response.data)
+        victim.refresh_from_db()
+        self.assertEqual(victim.provider, "EMAIL")
+
+    @patch("apps.authentication.social.requests.get")
+    def test_token_for_another_app_is_rejected(self, mock_get):
+        mock_get.return_value = google_tokeninfo(aud="someone-elses-app")
+        response = self.client.post(self.social_url, {"provider": "GOOGLE", "token": "foreign-token"})
+        self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+        self.assertFalse(User.objects.filter(email=self.email).exists())
+
+    @patch("apps.authentication.social.requests.get")
+    def test_invalid_token_is_rejected(self, mock_get):
+        mock_get.return_value = MagicMock(status_code=400)
+        response = self.client.post(self.social_url, {"provider": "GOOGLE", "token": "expired"})
+        self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+
+    @override_settings(SOCIAL_LOGIN_DEV_BYPASS=True)
+    def test_dev_bypass_allows_test_sign_in(self):
+        response = self.client.post(
+            self.social_url,
+            {"provider": "GOOGLE", "provider_id": "google-mock-id-12345", "email": "googletester@example.com"},
+        )
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
 
 
 class AuthThrottlingTests(APITestCase):

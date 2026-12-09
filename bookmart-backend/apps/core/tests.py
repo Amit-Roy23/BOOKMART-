@@ -124,3 +124,36 @@ class HealthCheckTests(APITestCase):
         response = self.client.get(url)
         self.assertEqual(response.status_code, status.HTTP_200_OK)
         self.assertEqual(response.data["status"], "healthy")
+
+
+class ProfileOnboardingTests(APITestCase):
+    url = "/api/v1/core/profile/onboarding"
+
+    def setUp(self):
+        self.user = User.objects.create_user(
+            email="onboard@example.com", full_name="Onboard User", password="testpassword123"
+        )
+        self.client.force_authenticate(user=self.user)
+
+    def test_book_lover_can_onboard_without_college(self):
+        response = self.client.post(
+            self.url,
+            {"user_role": "BOOK_LOVER", "college_id": None, "book_preferences": "FICTION"},
+            format="json",
+        )
+        self.assertEqual(response.status_code, 201, response.data)
+        self.user.profile.refresh_from_db()
+        self.assertIsNone(self.user.profile.college)
+        self.assertEqual(self.user.profile.personalization_fields["user_role"], "BOOK_LOVER")
+
+    def test_legacy_app_values_are_accepted(self):
+        response = self.client.post(
+            self.url,
+            {"user_role": "LOVER", "book_preferences": "COMPETITIVE"},
+            format="json",
+        )
+        self.assertEqual(response.status_code, 201, response.data)
+        self.user.profile.refresh_from_db()
+        fields = self.user.profile.personalization_fields
+        self.assertEqual(fields["user_role"], "BOOK_LOVER")
+        self.assertEqual(fields["book_preferences"], "COMPETETIVE")
