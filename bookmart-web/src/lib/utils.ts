@@ -6,8 +6,7 @@ export function cn(...inputs: ClassValue[]) {
   return twMerge(clsx(inputs));
 }
 
-export const FALLBACK_COVER =
-  'https://images.unsplash.com/photo-1543002588-bfa74002ed7e?w=400&h=600&fit=crop';
+export const FALLBACK_COVER = '/book-placeholder.svg';
 
 export const CONDITION_LABELS: Record<string, string> = {
   NEW: 'New',

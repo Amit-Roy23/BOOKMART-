@@ -180,7 +180,9 @@ export function useSellerListings(sellerId?: number) {
   return useQuery({
     queryKey: ['seller-listings', sellerId],
     queryFn: async () => {
-      const all = await fetchAllPages<Listing>(ENDPOINTS.MARKETPLACE.LISTINGS);
+      const all = await fetchAllPages<Listing>(ENDPOINTS.MARKETPLACE.LISTINGS, {
+        seller: sellerId,
+      });
       return all.filter((l) => l.seller.id === sellerId);
     },
     enabled: !!sellerId,
