@@ -118,6 +118,26 @@ const ROLES: RoleItem[] = [
   },
 ];
 
+// Backend choice values (ProfileOnboardingSerializer) for each role / interest id above.
+const BACKEND_ROLE: Record<string, string> = {
+  student: "STUDENT",
+  teacher: "TEACHER",
+  professional: "PROFESSIONAL",
+  lover: "BOOK_LOVER",
+};
+
+const BACKEND_INTEREST: Record<string, string> = {
+  academic: "ACADEMIC",
+  competitive: "COMPETETIVE",
+  fiction: "FICTION",
+  self_help: "SELF_HELP",
+  business: "BUSINESS",
+  comics: "COMIC",
+  non_fiction: "NON_FICTION",
+  technology: "TECHNOLOGY",
+  other: "OTHER",
+};
+
 // ── Book Interests Mock Data ─────────────────────────────────────────────────
 interface InterestItem {
   id: string;
@@ -272,11 +292,11 @@ export default function PersonalizationScreen() {
       return;
     }
 
-    // Format payload
+    // Format payload with the exact choice values the backend accepts
     const payload = {
-      user_role: selectedRole?.toUpperCase() || "",
+      user_role: BACKEND_ROLE[selectedRole ?? ""] ?? "OTHERS",
       college_id: isCollegeRequired ? selectedCollege?.id || null : null,
-      book_preferences: selectedInterests.length > 0 ? selectedInterests[0].toUpperCase() : "OTHER",
+      book_preferences: selectedInterests.length > 0 ? (BACKEND_INTEREST[selectedInterests[0]] ?? "OTHER") : "OTHER",
     };
 
     onboardingMutation.mutate(payload);

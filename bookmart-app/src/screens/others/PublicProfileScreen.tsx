@@ -9,7 +9,7 @@ import { rem } from "@/utils/responsive";
 import { Feather, Ionicons } from "@expo/vector-icons";
 import { useQuery } from "@tanstack/react-query";
 import { Image } from "expo-image";
-import { useNavigation, useRoute } from "expo-router";
+import { router, useRoute } from "expo-router";
 import { StatusBar } from "expo-status-bar";
 import React, { useState } from "react";
 import {
@@ -17,9 +17,9 @@ import {
   Alert,
   Linking,
   ScrollView,
+  Share,
   StyleSheet,
   Text,
-  ToastAndroid,
   TouchableOpacity,
   View,
 } from "react-native";
@@ -28,25 +28,35 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 const PublicProfileScreen = () => {
   const insets = useSafeAreaInsets();
-  const navigation = useNavigation<any>();
   const route = useRoute<any>();
   const [menuVisible, setMenuVisible] = useState(false);
   const openMenu = () => setMenuVisible(true);
   const closeMenu = () => setMenuVisible(false);
 
-  // profileId passed via route params
-  const profileId = route.params?.profileId || route.params?.userId || "me";
+  // Opened with the seller's user id (userId) from a listing, a profile id, or nothing for "me".
+  const userId = route.params?.userId;
+  const profileId = route.params?.profileId;
 
   const { data: profileData, isLoading: isLoadingProfile } = useQuery({
-    queryKey: ["public-profile", profileId],
+    queryKey: ["public-profile", userId ?? profileId ?? "me"],
     queryFn: async () => {
-      const endpoint = profileId === "me" ? "/api/v1/core/profile/me/" : `/api/v1/core/profile/${profileId}/`;
+      const endpoint = userId
+        ? `/api/v1/core/profile/user/${userId}/`
+        : profileId
+          ? `/api/v1/core/profile/${profileId}/`
+          : "/api/v1/core/profile/me/";
       const response = await api.get(endpoint);
       return response.data;
     },
   });
 
-  const sellerUserId = profileData?.user?.id;
+  const { data: myProfile } = useQuery({
+    queryKey: ["userProfile"],
+    queryFn: async () => (await api.get("/api/v1/core/profile/me/")).data,
+  });
+
+  const sellerUserId = profileData?.user_id;
+  const isMe = !!sellerUserId && sellerUserId === myProfile?.user_id;
 
   const { data: listingsData, isLoading: isLoadingListings } = useQuery({
     queryKey: ["seller-listings", sellerUserId],
@@ -58,9 +68,17 @@ const PublicProfileScreen = () => {
     enabled: !!sellerUserId,
   });
 
-  const deleteAccount = () => {
-    ToastAndroid.show("Account deletion requested", ToastAndroid.SHORT);
-    navigation.goBack();
+  const shareProfile = () => {
+    Share.share({
+      message: `Check out ${profileData?.full_name || "this seller"}'s books on BookMart!`,
+    }).catch(() => {});
+  };
+
+  const reportUser = () => {
+    router.push({
+      pathname: "/(screens)/Report",
+      params: { initialTab: "User", userId: String(sellerUserId), targetName: profileData?.full_name ?? "" },
+    });
   };
 
   const activeBooks = React.useMemo(() => {
@@ -98,9 +116,13 @@ const PublicProfileScreen = () => {
   }, [listingsData]);
 
   const handleWhatsAppContact = () => {
-    const phone = profileData?.phone_number || "919999999999";
+    const phone = (profileData?.phone_number || "").replace(/[^0-9]/g, "");
+    if (!phone) {
+      Alert.alert("No Phone Number", "This seller hasn't added a WhatsApp number yet.");
+      return;
+    }
     const text = encodeURIComponent(
-      `Hi ${profileData?.user?.full_name || "there"}, I'm interested in buying your books listed on BookMart.`
+      `Hi ${profileData?.full_name || "there"}, I'm interested in buying your books listed on BookMart.`
     );
     Linking.openURL(`https://wa.me/${phone}?text=${text}`).catch(() => {
       Alert.alert("Error", "WhatsApp is not installed on this device");
@@ -136,7 +158,7 @@ const PublicProfileScreen = () => {
 
         <View style={styles.profileInfo}>
           <View style={styles.nameRow}>
-            <Text style={styles.nameText}>{profileData.user?.full_name}</Text>
+            <Text style={styles.nameText}>{profileData.full_name}</Text>
             <View style={styles.badgeContainer}>
               <Ionicons name="shield-checkmark" size={10} color={COLORS.black} />
             </View>
@@ -144,13 +166,15 @@ const PublicProfileScreen = () => {
 
           <View style={styles.infoRow}>
             <Ionicons name="location-outline" size={14} color={COLORS.primary} style={styles.infoIcon} />
-            <Text style={styles.infoText}>{profileData.city_location || "Kolkata, India"}</Text>
+            <Text style={styles.infoText}>
+              {profileData.city_location || profileData.college?.name || "Location not added"}
+            </Text>
           </View>
           <View style={styles.infoRow}>
             <Ionicons name="calendar-outline" size={14} color={COLORS.primary} style={styles.infoIcon} />
             <Text style={styles.infoText}>
               Joined{" "}
-              {new Date(profileData.user?.date_joined || Date.now()).toLocaleDateString([], {
+              {new Date(profileData.joined || Date.now()).toLocaleDateString([], {
                 month: "short",
                 year: "numeric",
               })}
@@ -171,7 +195,7 @@ const PublicProfileScreen = () => {
   const renderStats = () => (
     <View style={styles.statsContainer}>
       <View style={styles.statItem}>
-        <Text style={styles.statNumber}>{activeBooks.length + soldBooks.length}</Text>
+        <Text style={styles.statNumber}>{profileData.whatsapp_contacts ?? 0}</Text>
         <Text style={styles.statLabel}>Successful Contacts</Text>
         <Text style={styles.statSub}>Through WhatsApp</Text>
       </View>
@@ -205,6 +229,7 @@ const PublicProfileScreen = () => {
         style={styles.actionBtnOutline}
         textStyle={styles.actionBtnTextPrimary}
         icon={<Ionicons name="share-social-outline" size={18} color={COLORS.primary} />}
+        onPress={shareProfile}
       />
     </View>
   );
@@ -213,17 +238,14 @@ const PublicProfileScreen = () => {
     <View style={styles.aboutContainer}>
       <View style={styles.aboutHeader}>
         <Ionicons name="person-circle" size={20} color={COLORS.primary} />
-        <Text style={styles.aboutTitle}>About {profileData.user?.full_name?.split(" ")[0]}</Text>
+        <Text style={styles.aboutTitle}>About {profileData.full_name?.split(" ")[0]}</Text>
       </View>
-      <Text style={styles.aboutText}>
-        {profileData.bio || "Student and book enthusiast. Selling academic and self-help books."}
-      </Text>
+      <Text style={styles.aboutText}>{profileData.bio || "No bio added yet."}</Text>
     </View>
   );
 
   const renderInfoCards = () => (
     <View style={styles.infoCardsContainer}>
-
       <View style={styles.ratingsCard}>
         <View style={styles.ratingsHeaderRow}>
           <View>
@@ -275,18 +297,21 @@ const PublicProfileScreen = () => {
                 leadingIcon="share-variant-outline"
                 onPress={() => {
                   closeMenu();
+                  shareProfile();
                 }}
                 title="Share Profile"
               />
-              <Divider />
-
-              <Menu.Item
-                leadingIcon="trash-can-outline"
-                onPress={() => {
-                  deleteAccount();
-                }}
-                title="Delete"
-              />
+              {!isMe && <Divider />}
+              {!isMe && (
+                <Menu.Item
+                  leadingIcon="flag-outline"
+                  onPress={() => {
+                    closeMenu();
+                    reportUser();
+                  }}
+                  title="Report User"
+                />
+              )}
             </Menu>
           </TouchableOpacity>
         }

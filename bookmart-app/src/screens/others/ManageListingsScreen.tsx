@@ -36,12 +36,20 @@ export default function ManageListingsScreen() {
   });
 
   // Fetch all listings
-  const { data: listingsData, isLoading, refetch } = useQuery({
-    queryKey: ["allListings"],
+  const {
+    data: listingsData,
+    isLoading,
+    refetch,
+  } = useQuery({
+    queryKey: ["allListings", userProfile?.user_id],
     queryFn: async () => {
-      const response = await api.get("/api/v1/marketplace/listings/");
+      // Only this seller's listings (all statuses), not the first page of everyone's.
+      const response = await api.get("/api/v1/marketplace/listings/", {
+        params: { seller: userProfile.user_id, page_size: 100 },
+      });
       return response.data;
     },
+    enabled: !!userProfile?.user_id,
   });
 
   const myListingsList = useMemo(() => {

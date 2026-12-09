@@ -124,3 +124,60 @@ class HealthCheckTests(APITestCase):
         response = self.client.get(url)
         self.assertEqual(response.status_code, status.HTTP_200_OK)
         self.assertEqual(response.data["status"], "healthy")
+
+
+class ProfileOnboardingTests(APITestCase):
+    url = "/api/v1/core/profile/onboarding"
+
+    def setUp(self):
+        self.user = User.objects.create_user(
+            email="onboard@example.com", full_name="Onboard User", password="testpassword123"
+        )
+        self.client.force_authenticate(user=self.user)
+
+    def test_book_lover_can_onboard_without_college(self):
+        response = self.client.post(
+            self.url,
+            {"user_role": "BOOK_LOVER", "college_id": None, "book_preferences": "FICTION"},
+            format="json",
+        )
+        self.assertEqual(response.status_code, 201, response.data)
+        self.user.profile.refresh_from_db()
+        self.assertIsNone(self.user.profile.college)
+        self.assertEqual(self.user.profile.personalization_fields["user_role"], "BOOK_LOVER")
+
+    def test_legacy_app_values_are_accepted(self):
+        response = self.client.post(
+            self.url,
+            {"user_role": "LOVER", "book_preferences": "COMPETITIVE"},
+            format="json",
+        )
+        self.assertEqual(response.status_code, 201, response.data)
+        self.user.profile.refresh_from_db()
+        fields = self.user.profile.personalization_fields
+        self.assertEqual(fields["user_role"], "BOOK_LOVER")
+        self.assertEqual(fields["book_preferences"], "COMPETETIVE")
+
+
+class PublicProfileTests(APITestCase):
+    def setUp(self):
+        self.seller = User.objects.create_user(email="seller9@example.com", full_name="Seller Nine", password="testpassword123")
+        self.viewer = User.objects.create_user(email="viewer9@example.com", full_name="Viewer", password="testpassword123")
+        self.client.force_authenticate(user=self.viewer)
+
+    def test_lookup_by_user_id_hides_private_fields(self):
+        response = self.client.get(f"/api/v1/core/profile/user/{self.seller.id}/")
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.data["user_id"], self.seller.id)
+        self.assertEqual(response.data["full_name"], "Seller Nine")
+        self.assertIn("joined", response.data)
+        self.assertNotIn("email", response.data)
+        self.assertNotIn("date_of_birth", response.data)
+
+    def test_retrieve_other_profile_hides_email(self):
+        response = self.client.get(f"/api/v1/core/profile/{self.seller.profile.id}/")
+        self.assertEqual(response.status_code, 200)
+        self.assertNotIn("email", response.data)
+
+    def test_unknown_user_is_404(self):
+        self.assertEqual(self.client.get("/api/v1/core/profile/user/999999/").status_code, 404)

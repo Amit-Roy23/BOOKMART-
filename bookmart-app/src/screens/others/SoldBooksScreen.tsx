@@ -1,48 +1,66 @@
+import { api } from "@/api/clients";
 import { COLORS } from "@/constants/colors";
 import { FONTS } from "@/constants/fonts";
 import { SPACING } from "@/constants/spacings";
 import { rem } from "@/utils/responsive";
 import { Ionicons } from "@expo/vector-icons";
+import { useQuery } from "@tanstack/react-query";
 import { useNavigation } from "expo-router";
 
 import { StatusBar } from "expo-status-bar";
 import React, { useCallback, useState } from "react";
-import { FlatList, Image, RefreshControl, StyleSheet, Text, TextInput, TouchableOpacity, View } from "react-native";
+import {
+  ActivityIndicator,
+  FlatList,
+  Image,
+  RefreshControl,
+  StyleSheet,
+  Text,
+  TextInput,
+  TouchableOpacity,
+  View,
+} from "react-native";
 import { Menu } from "react-native-paper";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 type NavigationProp = any;
 
-// Dummy data
-const SOLD_BOOKS = [
-  {
-    id: "s1",
-    title: "Project Hail Mary",
-    buyer: "Amit Roy",
-    soldDate: "2023-11-01",
-    sellingPrice: 290,
-    status: "Delivered",
-    coverUri: "https://images.unsplash.com/photo-1614214560195-2eb49ebde0be?w=400&h=600&fit=crop",
-  },
-  {
-    id: "s2",
-    title: "Dune",
-    buyer: "Alice Smith",
-    soldDate: "2023-10-15",
-    sellingPrice: 300,
-    status: "In Transit",
-    coverUri: "https://images.unsplash.com/photo-1543002588-bfa74002ed7e?w=400&h=600&fit=crop",
-  },
-  {
-    id: "s3",
-    title: "Atomic Habits",
-    buyer: "Bob Johnson",
-    soldDate: "2023-09-20",
-    sellingPrice: 400,
-    status: "Delivered",
-    coverUri: "https://images.unsplash.com/photo-1512820790803-83ca734da794?w=400&h=600&fit=crop",
-  },
-];
+interface SoldBook {
+  id: string;
+  title: string;
+  buyer: string;
+  soldDate: string;
+  soldAt: number;
+  sellingPrice: number;
+  coverUri: string;
+}
+
+const FALLBACK_COVER = "https://images.unsplash.com/photo-1543002588-bfa74002ed7e?w=400&h=600&fit=crop";
+
+const asList = (data: any) => (Array.isArray(data) ? data : data?.results || []);
+
+// The seller's listings marked SOLD, with the buyer from their "SOLD" contact log when recorded.
+async function fetchSoldBooks(): Promise<SoldBook[]> {
+  const me = (await api.get("/api/v1/core/profile/me/")).data;
+  const [listingsRes, contactsRes] = await Promise.all([
+    api.get("/api/v1/marketplace/listings/", { params: { seller: me.user_id, status: "SOLD", page_size: 100 } }),
+    api.get("/api/v1/marketplace/contacts/").catch(() => ({ data: [] })),
+  ]);
+  const soldLogs = asList(contactsRes.data).filter((c: any) => c.deal_type === "SOLD");
+  return asList(listingsRes.data).map((l: any) => {
+    const buyer = soldLogs.find((c: any) => c.book_title?.toLowerCase() === l.book?.title?.toLowerCase());
+    const soldAt = new Date(l.updated_at || l.created_at);
+    return {
+      id: String(l.id),
+      title: l.book?.title || "Untitled Book",
+      buyer: buyer?.contact_person_name || "a buyer",
+      soldDate: soldAt.toLocaleDateString([], { day: "numeric", month: "short", year: "numeric" }),
+      soldAt: soldAt.getTime(),
+      sellingPrice: parseFloat(buyer?.price_recorded ?? l.price) || 0,
+      coverUri: l.listing_images?.[0]?.image_url || l.book?.cover_url || FALLBACK_COVER,
+    };
+  });
+}
 
 const SORT_OPTIONS = [
   { label: "Recent", value: "recent" },
@@ -58,13 +76,15 @@ export default function SoldBooksScreen() {
   const [sortBy, setSortBy] = useState<string>("recent");
   const [sortMenuVisible, setSortMenuVisible] = useState<boolean>(false);
   const [refreshing, setRefreshing] = useState<boolean>(false);
+  const { data: soldBooks = [], isLoading, refetch } = useQuery({ queryKey: ["sold-books"], queryFn: fetchSoldBooks });
 
-  const onRefresh = useCallback(() => {
+  const onRefresh = useCallback(async () => {
     setRefreshing(true);
-    setTimeout(() => setRefreshing(false), 1000);
-  }, []);
+    await refetch();
+    setRefreshing(false);
+  }, [refetch]);
 
-  let filteredData = [...SOLD_BOOKS].filter(
+  let filteredData = [...soldBooks].filter(
     (item) =>
       item.title.toLowerCase().includes(searchQuery.toLowerCase()) ||
       item.buyer.toLowerCase().includes(searchQuery.toLowerCase())
@@ -73,16 +93,16 @@ export default function SoldBooksScreen() {
   if (sortBy === "price_desc") {
     filteredData.sort((a, b) => b.sellingPrice - a.sellingPrice);
   } else if (sortBy === "date_asc") {
-    filteredData.sort((a, b) => new Date(a.soldDate).getTime() - new Date(b.soldDate).getTime());
+    filteredData.sort((a, b) => a.soldAt - b.soldAt);
   } else {
     // recent
-    filteredData.sort((a, b) => new Date(b.soldDate).getTime() - new Date(a.soldDate).getTime());
+    filteredData.sort((a, b) => b.soldAt - a.soldAt);
   }
 
-  const totalSold = SOLD_BOOKS.length;
-  const totalEarned = SOLD_BOOKS.reduce((sum, item) => sum + item.sellingPrice, 0);
+  const totalSold = soldBooks.length;
+  const totalEarned = soldBooks.reduce((sum, item) => sum + item.sellingPrice, 0);
 
-  const renderItem = ({ item }: { item: (typeof SOLD_BOOKS)[0] }) => (
+  const renderItem = ({ item }: { item: SoldBook }) => (
     <TouchableOpacity style={styles.card} activeOpacity={0.8}>
       <View style={styles.cardHeader}>
         <Image source={{ uri: item.coverUri }} style={styles.coverImage} />
@@ -202,11 +222,15 @@ export default function SoldBooksScreen() {
           </>
         }
         ListEmptyComponent={
-          <View style={styles.emptyContainer}>
-            <Ionicons name="cube-outline" size={64} color={COLORS.textMuted} />
-            <Text style={styles.emptyTitle}>No sold books yet</Text>
-            <Text style={styles.emptySubtitle}>You haven't sold any books matching your search.</Text>
-          </View>
+          isLoading ? (
+            <ActivityIndicator size="large" color={COLORS.primary} style={{ marginTop: SPACING.xl }} />
+          ) : (
+            <View style={styles.emptyContainer}>
+              <Ionicons name="cube-outline" size={64} color={COLORS.textMuted} />
+              <Text style={styles.emptyTitle}>No sold books yet</Text>
+              <Text style={styles.emptySubtitle}>You haven't sold any books matching your search.</Text>
+            </View>
+          )
         }
       />
     </View>

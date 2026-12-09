@@ -1,3 +1,4 @@
+import { api } from "@/api/clients";
 import { Button } from "@/components/ui/Button";
 import Header from "@/components/ui/Header";
 import { Input } from "@/components/ui/Input";
@@ -11,13 +12,13 @@ import { Image } from "expo-image";
 import { StatusBar } from "expo-status-bar";
 import React, { useState } from "react";
 import {
+  Alert,
   Dimensions,
   KeyboardAvoidingView,
   Platform,
   ScrollView,
   StyleSheet,
   Text,
-  ToastAndroid,
   TouchableOpacity,
   View,
 } from "react-native";
@@ -112,6 +113,23 @@ const USER_REASONS = [
   },
 ];
 
+// Reason codes accepted by POST /reports/ for each option above.
+const LISTING_REASON_CODES: Record<string, string> = {
+  scam: "SCAM",
+  fake: "FAKE_LISTING",
+  inappropriate: "INAPPROPRIATE",
+  spam: "SPAM",
+  "wrong-category": "WRONG_CATEGORY",
+  others: "OTHER",
+};
+
+const USER_REASON_CODES: Record<string, string> = {
+  harassment: "HARASSMENT",
+  fake_account: "FAKE_ACCOUNT",
+  spam_user: "SPAM_ACTIVITY",
+  abuse: "ABUSE",
+};
+
 const REASON_OPTIONS = [
   "Information is inaccurate",
   "Images are misleading",
@@ -153,23 +171,56 @@ export default function ReportScreen() {
     ],
   }));
 
-  const handleSubmit = () => {
+  const listingId = route.params?.listingId;
+  const reportedUserId = route.params?.userId;
+
+  const handleSubmit = async () => {
+    const isListing = activeTab === "Listing";
+    const targetId = isListing ? listingId : reportedUserId;
+    if (!targetId) {
+      Alert.alert(
+        "Choose what to report",
+        isListing
+          ? "Open the book's page and tap “Report this listing”."
+          : "Open the seller's profile, tap ⋮ and choose “Report User”."
+      );
+      return;
+    }
+
+    const reason = isListing ? LISTING_REASON_CODES[listingCategory ?? ""] : USER_REASON_CODES[userReason ?? ""];
+    const subReason = isListing && listingReason ? `${listingReason}. ` : "";
+    const details = `${subReason}${isListing ? listingDetails : userDetails}`.trim();
+
     setIsSubmitting(true);
-    setTimeout(() => {
-      setIsSubmitting(false);
-      ToastAndroid.show("Report Submitted", ToastAndroid.SHORT);
+    try {
+      await api.post("/api/v1/reports/", {
+        report_type: isListing ? "LISTING" : "USER",
+        reason,
+        details,
+        ...(isListing ? { reported_listing: Number(targetId) } : { reported_user: Number(targetId) }),
+      });
+      Alert.alert("Report Submitted", "Thanks. Our team will review it.");
       navigation.goBack();
-    }, 1500);
+    } catch (error: any) {
+      const data = error?.response?.data;
+      const message =
+        data?.detail ||
+        (data && typeof data === "object" ? Object.values(data).flat().join("\n") : null) ||
+        "Could not submit the report. Please try again.";
+      Alert.alert("Report Failed", String(message));
+    } finally {
+      setIsSubmitting(false);
+    }
   };
 
   const handleNext = () => {
     if (activeTab === "Listing") {
       if (listingStep === 1 && !listingCategory) {
-        ToastAndroid.show("Please select a category.", ToastAndroid.SHORT);
+        Alert.alert("Please select a category.");
         return;
       }
       if (listingStep === 2 && !listingReason) {
-        ToastAndroid.show("Please select a reason.", ToastAndroid.SHORT);
+        Alert.alert("Please select a reason.");
         return;
       }
       if (listingStep < 3) {
@@ -179,7 +230,7 @@ export default function ReportScreen() {
       }
     } else {
       if (userStep === 1 && !userReason) {
-        ToastAndroid.show("Please select a reason.", ToastAndroid.SHORT);
+        Alert.alert("Please select a reason.");
         return;
       }
       if (userStep < 2) {

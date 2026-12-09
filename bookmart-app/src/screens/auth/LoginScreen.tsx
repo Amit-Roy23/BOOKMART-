@@ -246,10 +246,7 @@ const LoginScreen: React.FC = () => {
   return (
     <SafeAreaView style={styles.safeArea} edges={["top", "bottom", "left", "right"]}>
       <StatusBar style="dark" />
-      <KeyboardAvoidingView
-        behavior={Platform.OS === "ios" ? "padding" : undefined}
-        style={styles.keyboardView}
-      >
+      <KeyboardAvoidingView behavior={Platform.OS === "ios" ? "padding" : undefined} style={styles.keyboardView}>
         <ScrollView
           contentContainerStyle={styles.scrollContent}
           showsVerticalScrollIndicator={false}
@@ -289,7 +286,7 @@ const LoginScreen: React.FC = () => {
 
             {/* Forget Password */}
             <TouchableOpacity
-              onPress={() => navigation.navigate("ForgotPassScreen" as any)}
+              onPress={() => router.push("/(auth)/ForgotPass")}
               activeOpacity={0.7}
               style={styles.forgotPasswordContainer}
             >

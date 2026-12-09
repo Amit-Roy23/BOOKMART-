@@ -1,13 +1,5 @@
 import React, { useState, useMemo, useEffect, useCallback } from "react";
-import {
-  ActivityIndicator,
-  Dimensions,
-  ScrollView,
-  StyleSheet,
-  Text,
-  TouchableOpacity,
-  View,
-} from "react-native";
+import { ActivityIndicator, Dimensions, ScrollView, StyleSheet, Text, TouchableOpacity, View } from "react-native";
 import { Image } from "expo-image";
 import { StatusBar } from "expo-status-bar";
 import { Ionicons, MaterialCommunityIcons, FontAwesome5 } from "@expo/vector-icons";
@@ -74,11 +66,15 @@ export default function BoostListingScreen() {
 
   // 3. Fetch user's listings
   const { data: listingsData, isLoading: isLoadingListings } = useQuery({
-    queryKey: ["marketplace-listings"],
+    queryKey: ["marketplace-listings", userProfile?.user_id],
     queryFn: async () => {
-      const response = await api.get("/api/v1/marketplace/listings/");
+      // Only this seller's listings (all statuses), not the first page of everyone's.
+      const response = await api.get("/api/v1/marketplace/listings/", {
+        params: { seller: userProfile.user_id, page_size: 100 },
+      });
       return response.data;
     },
+    enabled: !!userProfile?.user_id,
   });
 
   const plans: BoostPlanItem[] = useMemo(() => {
@@ -156,13 +152,10 @@ export default function BoostListingScreen() {
 
     try {
       // Step 1: Call POST /api/v1/marketplace/listings/{id}/boost/initiate/
-      const initiateRes = await api.post(
-        `/api/v1/marketplace/listings/${selectedListingId}/boost/initiate/`,
-        {
-          plan_id: activePlan.id,
-          payment_method: selectedPaymentMethod,
-        }
-      );
+      const initiateRes = await api.post(`/api/v1/marketplace/listings/${selectedListingId}/boost/initiate/`, {
+        plan_id: activePlan.id,
+        payment_method: selectedPaymentMethod,
+      });
 
       const orderId = initiateRes.data.order_id;
       const gatewaySession = initiateRes.data.payment_session;
@@ -170,12 +163,9 @@ export default function BoostListingScreen() {
       setProcessingStatusText("Verifying payment with gateway...");
 
       // Step 2: Call POST /api/v1/marketplace/boost-orders/{id}/confirm/
-      const confirmRes = await api.post(
-        `/api/v1/marketplace/boost-orders/${orderId}/confirm/`,
-        {
-          gateway_transaction_id: gatewaySession?.gateway_order_id || `txn_${Date.now()}`,
-        }
-      );
+      const confirmRes = await api.post(`/api/v1/marketplace/boost-orders/${orderId}/confirm/`, {
+        gateway_transaction_id: gatewaySession?.gateway_order_id || `txn_${Date.now()}`,
+      });
 
       // Invalidate relevant caches
       queryClient.invalidateQueries({ queryKey: ["marketplace-listings"] });
@@ -197,9 +187,7 @@ export default function BoostListingScreen() {
     } catch (err: any) {
       console.error("Boost payment process error:", err);
       const detail =
-        err.response?.data?.detail ||
-        err.response?.data?.message ||
-        "Payment process failed. Please try again.";
+        err.response?.data?.detail || err.response?.data?.message || "Payment process failed. Please try again.";
       setErrorMessage(detail);
       Haptics.notificationAsync(Haptics.NotificationFeedbackType.Error);
       setStep("FAILED");
@@ -319,9 +307,7 @@ export default function BoostListingScreen() {
                   activeOpacity={0.85}
                 >
                   <View style={styles.planTopRow}>
-                    <Text style={[styles.planName, isSelected && { color: COLORS.primary }]}>
-                      {plan.name}
-                    </Text>
+                    <Text style={[styles.planName, isSelected && { color: COLORS.primary }]}>{plan.name}</Text>
                     {isPopular && (
                       <View style={styles.popularBadge}>
                         <Text style={styles.popularBadgeText}>MOST POPULAR</Text>
@@ -377,7 +363,9 @@ export default function BoostListingScreen() {
           activeOpacity={0.8}
         >
           <Text style={styles.continueButtonText}>
-            {activeListing?.isBoosted ? "Listing Already Boosted" : `Continue to Pay ₹${activePlan ? parseFloat(String(activePlan.price)) : 0}`}
+            {activeListing?.isBoosted
+              ? "Listing Already Boosted"
+              : `Continue to Pay ₹${activePlan ? parseFloat(String(activePlan.price)) : 0}`}
           </Text>
           <Ionicons name="arrow-forward" size={18} color={COLORS.white} />
         </TouchableOpacity>

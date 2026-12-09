@@ -1,8 +1,10 @@
+from django.conf import settings
 from django.contrib.auth import get_user_model
 from django.contrib.auth.password_validation import validate_password
 from rest_framework import serializers
 
 from apps.authentication.models import User
+from apps.authentication.social import SocialTokenError, verify_social_token
 from apps.core.serializers import ProfileResponseSerializer
 
 
@@ -95,22 +97,42 @@ class ResetPasswordSerializer(serializers.Serializer):
 
 
 class SocialLoginSerializer(serializers.Serializer):
-    provider = serializers.ChoiceField(choices=User.AuthProvider.choices)
-    provider_id = serializers.CharField()
-    email = serializers.EmailField()
+    provider = serializers.ChoiceField(choices=[User.AuthProvider.GOOGLE, User.AuthProvider.FACEBOOK])
+    # Google: the ID token from Google Sign-In. Facebook: the user access token.
+    token = serializers.CharField(required=False, allow_blank=True, write_only=True)
+    # Only read when SOCIAL_LOGIN_DEV_BYPASS is on; otherwise the identity comes from the token.
+    provider_id = serializers.CharField(required=False)
+    email = serializers.EmailField(required=False)
     full_name = serializers.CharField(required=False, allow_blank=True)
+
+    def _identity(self, attrs):
+        provider = attrs["provider"]
+        token = attrs.get("token")
+        if token:
+            try:
+                return verify_social_token(provider, token)
+            except SocialTokenError as exc:
+                raise serializers.ValidationError(str(exc)) from exc
+        if settings.SOCIAL_LOGIN_DEV_BYPASS and attrs.get("provider_id") and attrs.get("email"):
+            return {
+                "provider_id": attrs["provider_id"],
+                "email": attrs["email"],
+                "full_name": attrs.get("full_name", ""),
+            }
+        raise serializers.ValidationError({"token": "A sign-in token from the provider is required."})
 
     def validate(self, attrs):
         provider = attrs["provider"]
-        provider_id = attrs["provider_id"]
-        email = attrs["email"].lower()
-        full_name = attrs.get("full_name") or email.split("@")[0]
+        identity = self._identity(attrs)
+        provider_id = identity["provider_id"]
+        email = identity["email"].lower()
+        full_name = identity.get("full_name") or email.split("@")[0]
 
         # Get or create user
         try:
             user = User.objects.get(email__iexact=email)
             if user.provider == User.AuthProvider.EMAIL:
-                # Link native account with social account
+                # Link native account with social account (the provider has verified the email)
                 user.provider = provider
                 user.provider_id = provider_id
                 user.email_verified = True
@@ -119,6 +141,8 @@ class SocialLoginSerializer(serializers.Serializer):
                 raise serializers.ValidationError(
                     f"This email is registered with {user.provider} sign-in."
                 )
+            elif user.provider_id and user.provider_id != provider_id:
+                raise serializers.ValidationError("This email is linked to a different account.")
         except User.DoesNotExist:
             user = User.objects.create(
                 email=email,

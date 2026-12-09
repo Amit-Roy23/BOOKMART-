@@ -13,6 +13,7 @@ from apps.core.serializers import (
     ProfileOnboardingSerializer,
     ProfileResponseSerializer,
     ProfileUpdateSerializer,
+    PublicProfileSerializer,
 )
 
 
@@ -44,6 +45,27 @@ class ProfileViewSet(
         if self.action in ["update", "partial_update"]:
             return ProfileUpdateSerializer
         return ProfileResponseSerializer
+
+    def retrieve(self, request, *args, **kwargs):
+        profile = self.get_object()
+        serializer_class = (
+            ProfileResponseSerializer if profile.user_id == request.user.id else PublicProfileSerializer
+        )
+        return Response(serializer_class(profile, context={"request": request}).data)
+
+    @extend_schema(
+        summary="Retrieve a user's public profile",
+        description="Public profile of the user with this user id (no email or date of birth).",
+        tags=["Profile Management"],
+        responses=PublicProfileSerializer,
+    )
+    @decorators.action(detail=False, methods=["GET"], url_path=r"user/(?P<user_id>\d+)")
+    def by_user(self, request, user_id=None):
+        profile = get_object_or_404(Profile.objects.select_related("user", "college"), user_id=user_id)
+        serializer_class = (
+            ProfileResponseSerializer if profile.user_id == request.user.id else PublicProfileSerializer
+        )
+        return Response(serializer_class(profile, context={"request": request}).data)
 
     @extend_schema(
         methods=["GET"],

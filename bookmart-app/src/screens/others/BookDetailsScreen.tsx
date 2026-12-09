@@ -5,7 +5,7 @@ import { SPACING } from "@/constants/spacings";
 import { Ionicons } from "@expo/vector-icons";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Image } from "expo-image";
-import { useNavigation, useRoute } from "expo-router";
+import { router, useNavigation, useRoute } from "expo-router";
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   ActivityIndicator,
@@ -122,7 +122,8 @@ const BookDetailsScreen = () => {
         bookId: String(listingData.book.id),
         title: listingData.book.title,
         coverUri:
-          listingData.listing_images?.find((img: any) => String(img.label || "").toUpperCase() === "FRONT_COVER")?.image_url ||
+          listingData.listing_images?.find((img: any) => String(img.label || "").toUpperCase() === "FRONT_COVER")
+            ?.image_url ||
           listingData.listing_images?.[0]?.image_url ||
           listingData.book.cover_url ||
           "https://images.unsplash.com/photo-1543002588-bfa74002ed7e?w=400&h=600&fit=crop",
@@ -130,6 +131,7 @@ const BookDetailsScreen = () => {
         authorsList: listingData.book.authors || [],
         condition: listingData.condition,
         conditionNote: listingData.condition_notes,
+        sellerId: listingData.seller.id,
         sellerName: listingData.seller.full_name,
         sellerPhone: listingData.seller.phone_number,
         distance: listingData.distance_km != null ? `${listingData.distance_km.toFixed(1)} km away` : null,
@@ -163,8 +165,7 @@ const BookDetailsScreen = () => {
       };
       const sorted = [...listingData.listing_images].sort(
         (a: any, b: any) =>
-          (orderMap[String(a.label || "").toUpperCase()] ?? 99) -
-          (orderMap[String(b.label || "").toUpperCase()] ?? 99)
+          (orderMap[String(a.label || "").toUpperCase()] ?? 99) - (orderMap[String(b.label || "").toUpperCase()] ?? 99)
       );
       return sorted.map((img: any) => img.image_url).filter(Boolean);
     }
@@ -296,8 +297,11 @@ const BookDetailsScreen = () => {
     if (!activeBook) return;
     Haptics.selectionAsync();
 
-    const sellerPhone = activeBook.sellerPhone || "919876543210";
-    const cleanedPhone = sellerPhone.replace(/[^0-9]/g, "");
+    const cleanedPhone = (activeBook.sellerPhone || "").replace(/[^0-9]/g, "");
+    if (!cleanedPhone) {
+      Alert.alert("No Phone Number", "This seller hasn't added a WhatsApp number yet.");
+      return;
+    }
     const whatsappUrl = `https://wa.me/${cleanedPhone}?text=${encodeURIComponent(`Hi ${activeBook.sellerName || "Seller"}, I'm interested in buying your book: ${activeBook.title} listed for ₹${activeBook.price}.`)}`;
 
     logContactMutation.mutate({
@@ -495,7 +499,7 @@ const BookDetailsScreen = () => {
             {book.authorsList?.map((a: any, idx: number) => {
               const authorName = typeof a === "string" ? a : a?.name || "Unknown Author";
               const authorImageUrl =
-                (typeof a === "object" && a?.image_url)
+                typeof a === "object" && a?.image_url
                   ? a.image_url
                   : "https://images.unsplash.com/photo-1535713875002-d1d0cf377fde?w=80&h=80&fit=crop";
               return (
@@ -557,15 +561,22 @@ const BookDetailsScreen = () => {
           <View style={styles.sellerDetailsCard}>
             <Text style={styles.sellerCardTitle}>Listing & Seller Info</Text>
             <View style={styles.sellerDetailsRow}>
-              <View style={styles.sellerDetailCol}>
+              <TouchableOpacity
+                style={styles.sellerDetailCol}
+                activeOpacity={0.7}
+                disabled={!book.sellerId}
+                onPress={() =>
+                  router.push({ pathname: "/(screens)/PublicProfile", params: { userId: String(book.sellerId) } })
+                }
+              >
                 <Ionicons name="person-circle-outline" size={20} color={COLORS.primary} />
                 <View style={styles.sellerDetailTextCol}>
                   <Text style={styles.sellerDetailLabel}>Seller</Text>
-                  <Text style={styles.sellerDetailVal} numberOfLines={1}>
+                  <Text style={[styles.sellerDetailVal, { color: COLORS.primary }]} numberOfLines={1}>
                     {book.sellerName || "Seller User"}
                   </Text>
                 </View>
-              </View>
+              </TouchableOpacity>
 
               {book.distance ? (
                 <View style={styles.sellerDetailCol}>
@@ -592,6 +603,22 @@ const BookDetailsScreen = () => {
               ) : null}
             </View>
           </View>
+
+          {book.id ? (
+            <TouchableOpacity
+              activeOpacity={0.7}
+              style={{ flexDirection: "row", alignItems: "center", gap: 6, marginBottom: SPACING.md }}
+              onPress={() =>
+                router.push({
+                  pathname: "/(screens)/Report",
+                  params: { initialTab: "Listing", listingId: String(book.id), targetName: book.title },
+                })
+              }
+            >
+              <Ionicons name="flag-outline" size={16} color={COLORS.red} />
+              <Text style={{ color: COLORS.red, fontFamily: FONTS.montserrat.semibold }}>Report this listing</Text>
+            </TouchableOpacity>
+          ) : null}
 
           {/* Description Section */}
           {book.description ? (

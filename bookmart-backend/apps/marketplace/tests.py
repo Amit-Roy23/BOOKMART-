@@ -832,3 +832,38 @@ class CollegeListingFilterTests(APITestCase):
         response = self.client.get("/api/v1/marketplace/listings/", {"college": college.id})
         self.assertEqual(response.status_code, status.HTTP_200_OK)
         self.assertEqual([item["id"] for item in response.data["results"]], [mine.id])
+
+
+class SellerListingFilterTests(APITestCase):
+    def test_filter_listings_by_seller(self):
+        alice = User.objects.create_user(email="alice@example.com", full_name="Alice", password="testpassword123")
+        bob = User.objects.create_user(email="bob@example.com", full_name="Bob", password="testpassword123")
+        book = Book.objects.create(title="Shared Book")
+        mine = BookListing.objects.create(book=book, seller=alice, price="100.00")
+        BookListing.objects.create(book=book, seller=bob, price="90.00")
+
+        response = self.client.get("/api/v1/marketplace/listings/", {"seller": alice.id})
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertEqual([item["id"] for item in response.data["results"]], [mine.id])
+
+
+class ListingDeletePermissionTests(APITestCase):
+    def setUp(self):
+        self.owner = User.objects.create_user(email="owner@example.com", full_name="Owner", password="testpassword123")
+        self.other = User.objects.create_user(email="other2@example.com", full_name="Other", password="testpassword123")
+        self.listing = BookListing.objects.create(
+            book=Book.objects.create(title="Mine"), seller=self.owner, price="100.00"
+        )
+        self.url = f"/api/v1/marketplace/listings/{self.listing.id}/"
+
+    def test_other_user_cannot_delete_listing(self):
+        self.client.force_authenticate(user=self.other)
+        response = self.client.delete(self.url)
+        self.assertEqual(response.status_code, status.HTTP_403_FORBIDDEN)
+        self.assertTrue(BookListing.objects.filter(id=self.listing.id).exists())
+
+    def test_owner_can_delete_listing(self):
+        self.client.force_authenticate(user=self.owner)
+        response = self.client.delete(self.url)
+        self.assertEqual(response.status_code, status.HTTP_204_NO_CONTENT)
+        self.assertFalse(BookListing.objects.filter(id=self.listing.id).exists())

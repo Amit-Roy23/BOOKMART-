@@ -507,3 +507,18 @@ class AuthorViewSetTests(APITestCase):
         self.assertTrue(len(enriched.designation) > 0)
         self.assertTrue(len(enriched.image_url) > 0)
         self.assertGreater(enriched.rating, 0)
+
+
+class BookReviewFilterTests(APITestCase):
+    def test_reviews_filtered_by_book(self):
+        from apps.books.models import Review
+
+        user = User.objects.create_user(email="reader@example.com", full_name="Reader", password="testpassword123")
+        first = Book.objects.create(title="First")
+        second = Book.objects.create(title="Second")
+        mine = Review.objects.create(book=first, user=user, rating=5, comment="Great")
+        Review.objects.create(book=second, user=user, rating=2, comment="Meh")
+
+        response = self.client.get("/api/v1/book/reviews/", {"book": first.id})
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertEqual([r["id"] for r in response.data["results"]], [mine.id])

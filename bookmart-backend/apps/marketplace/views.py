@@ -56,7 +56,7 @@ class BookListingFilter(django_filters.FilterSet):
 
     class Meta:
         model = BookListing
-        fields = ["condition", "status", "book", "genre", "tag", "college"]
+        fields = ["condition", "status", "book", "genre", "tag", "college", "seller"]
 
 @extend_schema_view(
     list=extend_schema(
@@ -320,6 +320,16 @@ class BookListingViewSet(viewsets.ModelViewSet):
 
     def partial_update(self, request, *args, **kwargs):
         return self._update_listing(request, *args, **kwargs)
+
+    def destroy(self, request, *args, **kwargs):
+        instance = self.get_object()
+        if instance.seller != request.user:
+            return Response(
+                {"detail": "You do not have permission to delete this listing."},
+                status=status.HTTP_403_FORBIDDEN,
+            )
+        instance.delete()
+        return Response(status=status.HTTP_204_NO_CONTENT)
 
     # ──────────────────────────────────────────────
     # Nearby Listings (custom action)

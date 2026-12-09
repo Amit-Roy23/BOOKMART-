@@ -283,6 +283,7 @@ class ReviewViewSet(
 ):
     permission_classes = [permissions.IsAuthenticatedOrReadOnly]
     queryset = Review.objects.all().select_related("user").order_by("-created_at")
+    filterset_fields = ["book"]
 
     def get_serializer_class(self):
         if self.action == "create":
