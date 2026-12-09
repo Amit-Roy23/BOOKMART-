@@ -7,6 +7,8 @@ Complete multi-platform book marketplace solution featuring:
 
 ---
 
+> **Step-by-step setup (Docker or no Docker, Windows included): see [RUNNING.md](RUNNING.md).**
+
 ## 🏗️ Architecture & Orchestration Overview
 
 ```
