@@ -3,7 +3,18 @@ import { ENDPOINTS } from '@/lib/endpoints';
 
 // The API runs inside this Next.js app (src/app/api/v1), so the default is same-origin.
 // Set NEXT_PUBLIC_API_URL only to point the site at an API hosted somewhere else.
-export const API_URL = (process.env.NEXT_PUBLIC_API_URL || '/api/v1').replace(/\/+$/, '');
+// A leftover value pointing at the old Django server (port 8000) is ignored.
+function resolveApiUrl(): string {
+  const configured = (process.env.NEXT_PUBLIC_API_URL || '').trim().replace(/\/+$/, '');
+  if (
+    !configured ||
+    /^https?:\/\/(localhost|127\.0\.0\.1|0\.0\.0\.0):8000(\/|$)/i.test(configured)
+  ) {
+    return '/api/v1';
+  }
+  return configured;
+}
+export const API_URL = resolveApiUrl();
 
 const ACCESS_KEY = 'bookmart:access_token';
 const REFRESH_KEY = 'bookmart:refresh_token';
@@ -94,7 +105,7 @@ export function getErrorMessage(
   }
   if (!error.response) {
     return process.env.NODE_ENV === 'development'
-      ? `Cannot reach the Bookmart server at ${API_URL}. Is the backend running?`
+      ? `Cannot reach the Bookmart server at ${API_URL}. Is \`npm run dev\` running?`
       : 'Cannot reach the Bookmart server. Check your connection.';
   }
   const data = error.response.data as unknown;

@@ -1,7 +1,7 @@
 /**
  * Centralized API endpoints for the Bookmart web app.
  * Mirrors bookmart-app/src/api/endpoints.ts — all paths are relative to the
- * API base URL (e.g. http://localhost:8000/api/v1).
+ * API base URL (by default this app's own /api/v1).
  */
 type Id = string | number;
 
