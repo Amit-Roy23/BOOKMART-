@@ -1,0 +1,75 @@
+import { createHash } from 'crypto';
+
+/**
+ * Server configuration, read from environment variables.
+ *
+ * Only MONGODB_URI is required. Everything else is optional:
+ *  - JWT_SECRET: signs login tokens. If missing, a secret is derived from
+ *    MONGODB_URI (anyone who has the URI already controls the data). Setting
+ *    your own random value is still recommended.
+ *  - SMTP_*: sends sign-up and password-reset codes by email. Without SMTP,
+ *    new accounts are verified straight away and password reset is disabled.
+ */
+function readEnv(name: string): string {
+  return (process.env[name] ?? '').trim();
+}
+
+export const env = {
+  get mongoUri(): string {
+    const uri = readEnv('MONGODB_URI') || readEnv('MONGO_URI') || readEnv('DATABASE_URL');
+    if (!uri) {
+      throw new Error(
+        'MONGODB_URI is not set. Add it to bookmart-web/.env.local (local) or to the Vercel project settings.'
+      );
+    }
+    return uri;
+  },
+  get dbName(): string | undefined {
+    return readEnv('MONGODB_DB') || undefined;
+  },
+  get jwtSecret(): Uint8Array {
+    const secret =
+      readEnv('JWT_SECRET') ||
+      createHash('sha256').update(`bookmart-jwt:${env.mongoUri}`).digest('hex');
+    return new TextEncoder().encode(secret);
+  },
+  smtp: {
+    get host() {
+      return readEnv('SMTP_HOST');
+    },
+    get port() {
+      return Number(readEnv('SMTP_PORT') || 587);
+    },
+    get user() {
+      return readEnv('SMTP_USER');
+    },
+    get password() {
+      return readEnv('SMTP_PASSWORD');
+    },
+    get from() {
+      return readEnv('SMTP_FROM') || readEnv('SMTP_USER');
+    },
+  },
+  get emailEnabled(): boolean {
+    return Boolean(env.smtp.host && env.smtp.user && env.smtp.password);
+  },
+  get googleClientIds(): string[] {
+    return readEnv('GOOGLE_CLIENT_IDS')
+      .split(',')
+      .map((s) => s.trim())
+      .filter(Boolean);
+  },
+  get facebookAppId() {
+    return readEnv('FACEBOOK_APP_ID');
+  },
+  get facebookAppSecret() {
+    return readEnv('FACEBOOK_APP_SECRET');
+  },
+  /** Lets the app's test social sign-in work without real provider tokens. Never in production. */
+  get socialLoginDevBypass(): boolean {
+    return (
+      process.env.NODE_ENV !== 'production' &&
+      ['1', 'true', 'yes'].includes(readEnv('SOCIAL_LOGIN_DEV_BYPASS').toLowerCase())
+    );
+  },
+};

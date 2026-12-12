@@ -285,6 +285,7 @@ const BookDetailsScreen = () => {
       book_title: string;
       deal_type: string;
       price_recorded: number;
+      listing?: number;
     }) => {
       await api.post("/api/v1/marketplace/contacts/", payload);
     },
@@ -309,6 +310,7 @@ const BookDetailsScreen = () => {
       book_title: activeBook.title,
       deal_type: "BOUGHT",
       price_recorded: activeBook.price,
+      listing: Number(activeBook.id) || undefined,
     });
 
     Linking.openURL(whatsappUrl).catch((err) => {
