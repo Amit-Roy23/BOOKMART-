@@ -1,3 +1,4 @@
+import dns from 'node:dns';
 import { MongoClient, type Collection, type Db, type Document } from 'mongodb';
 import { env } from './env';
 
@@ -15,13 +16,33 @@ type Cache = { client?: Promise<MongoClient>; setup?: Promise<void> };
 const globalCache = globalThis as unknown as { __bookmartMongo?: Cache };
 const cache: Cache = (globalCache.__bookmartMongo ??= {});
 
+function connect(): Promise<MongoClient> {
+  const client = new MongoClient(env.mongoUri, {
+    maxPoolSize: 10,
+    serverSelectionTimeoutMS: 10000,
+  });
+  return client.connect();
+}
+
 export async function getDb(): Promise<Db> {
   if (!cache.client) {
-    const client = new MongoClient(env.mongoUri, { maxPoolSize: 10 });
-    cache.client = client.connect().catch((err) => {
-      cache.client = undefined;
-      throw err;
-    });
+    cache.client = connect()
+      .catch(async (err) => {
+        // Some Windows/ISP DNS servers refuse the SRV lookup that mongodb+srv:// needs
+        // ("querySrv ECONNREFUSED"). Retry once using public DNS servers.
+        if (/querySrv|ENOTFOUND _mongodb|ETIMEOUT _mongodb/i.test(String(err?.message))) {
+          console.warn(
+            '[bookmart] SRV DNS lookup failed; retrying with public DNS (1.1.1.1, 8.8.8.8)'
+          );
+          dns.setServers(['1.1.1.1', '8.8.8.8']);
+          return connect();
+        }
+        throw err;
+      })
+      .catch((err) => {
+        cache.client = undefined;
+        throw err;
+      });
   }
   const client = await cache.client;
   const db = client.db(env.dbName);
@@ -112,10 +133,9 @@ async function setupDatabase(db: Db): Promise<void> {
     db.collection('requirements').createIndex({ status: 1, created_at: -1 }),
     db.collection('requirements').createIndex({ location: '2dsphere' }),
     db.collection('book_reviews').createIndex({ book_id: 1, user_id: 1 }, { unique: true }),
-    db.collection('seller_reviews').createIndex(
-      { reviewer_id: 1, listing_id: 1 },
-      { unique: true }
-    ),
+    db
+      .collection('seller_reviews')
+      .createIndex({ reviewer_id: 1, listing_id: 1 }, { unique: true }),
     db.collection('seller_reviews').createIndex({ seller_id: 1, created_at: -1 }),
     db.collection('tags').createIndex({ slug: 1 }, { unique: true }),
     db.collection('otps').createIndex({ expires_at: 1 }, { expireAfterSeconds: 0 }),

@@ -68,7 +68,9 @@ export async function handleApiRequest(req: Request): Promise<Response> {
       methodMismatch = true;
       continue;
     }
-    const params = Object.fromEntries(route.keys.map((k, i) => [k, decodeURIComponent(match[i + 1])]));
+    const params = Object.fromEntries(
+      route.keys.map((k, i) => [k, decodeURIComponent(match[i + 1])])
+    );
     try {
       return withCors(await route.handler(await buildCtx(req, url, params)));
     } catch (err) {
@@ -107,8 +109,52 @@ function errorResponse(err: unknown): Response {
   const message = err instanceof Error ? err.message : String(err);
   console.error('[bookmart] API error:', err);
   if (/MONGODB_URI is not set/.test(message)) return json({ detail: message }, 500);
-  if (/Mongo(Server|Network)|ECONNREFUSED|querySrv|getaddrinfo|Authentication failed|bad auth/i.test(message)) {
-    return json({ detail: 'Cannot connect to the database. Check MONGODB_URI.' }, 503);
+  const hint = databaseHint(err, message);
+  if (hint) {
+    const detail = `Cannot connect to the database: ${hint}`;
+    return json(
+      process.env.NODE_ENV === 'production' ? { detail } : { detail, error: message },
+      503
+    );
   }
   return json({ detail: 'Internal server error.' }, 500);
+}
+
+/** Explain a MongoDB connection failure in plain words (never includes the URI itself). */
+function databaseHint(err: unknown, message: string): string | null {
+  const name = err instanceof Error ? err.name : '';
+  if (/bad auth|Authentication failed|AuthenticationFailed/i.test(message)) {
+    return 'wrong username or password in MONGODB_URI. Use the Atlas *database user* (Database Access), and URL-encode special characters in the password (@ → %40, # → %23, / → %2F).';
+  }
+  if (
+    /Invalid scheme|URI must include|Invalid connection string|Password contains unescaped|Username contains unescaped/i.test(
+      message
+    )
+  ) {
+    return 'MONGODB_URI is not a valid connection string. It must start with mongodb+srv:// or mongodb:// and have no quotes, spaces or <password> placeholder.';
+  }
+  if (/ECONNREFUSED (127\.0\.0\.1|::1|localhost)/i.test(message)) {
+    return 'connection refused. MONGODB_URI points to this PC but MongoDB is not running here; use your Atlas connection string instead.';
+  }
+  const srvHost = /querySrv \w+ _mongodb\._tcp\.(\S+)/i.exec(message)?.[1];
+  if (srvHost && !/\.mongodb\.net$/i.test(srvHost)) {
+    return 'the cluster address in MONGODB_URI looks wrong. If your password contains @, : or /, URL-encode it (@ → %40, : → %3A, / → %2F), or change the password to letters and numbers only.';
+  }
+  if (/querySrv|ENOTFOUND|EAI_AGAIN|getaddrinfo/i.test(message)) {
+    return "the cluster address could not be found (DNS). Check the host part of MONGODB_URI is copied exactly from Atlas; if it is, your network's DNS is blocking it, so use Atlas's standard (non-SRV, mongodb://) connection string or set your DNS to 8.8.8.8.";
+  }
+  if (
+    /MongoServerSelectionError|Server selection timed out|ReplicaSetNoPrimary|ECONNRESET|ETIMEDOUT|SSL|TLS|tlsv1 alert/i.test(
+      name + ' ' + message
+    )
+  ) {
+    return 'the cluster did not answer. In Atlas → Network Access add 0.0.0.0/0 (allow access from anywhere), make sure the cluster is not paused, and check no firewall/VPN blocks port 27017.';
+  }
+  if (/ECONNREFUSED/i.test(message)) {
+    return 'connection refused. If MONGODB_URI points to localhost, MongoDB is not running on this PC; use your Atlas connection string instead.';
+  }
+  if (/Mongo(Server|Network)/i.test(name + ' ' + message)) {
+    return 'check MONGODB_URI and Atlas Network Access (0.0.0.0/0).';
+  }
+  return null;
 }
