@@ -1,10 +1,9 @@
 import axios, { AxiosError, type InternalAxiosRequestConfig } from 'axios';
 import { ENDPOINTS } from '@/lib/endpoints';
 
-export const API_URL = (process.env.NEXT_PUBLIC_API_URL || 'http://127.0.0.1:8000/api/v1').replace(
-  /\/+$/,
-  ''
-);
+// The API runs inside this Next.js app (src/app/api/v1), so the default is same-origin.
+// Set NEXT_PUBLIC_API_URL only to point the site at an API hosted somewhere else.
+export const API_URL = (process.env.NEXT_PUBLIC_API_URL || '/api/v1').replace(/\/+$/, '');
 
 const ACCESS_KEY = 'bookmart:access_token';
 const REFRESH_KEY = 'bookmart:refresh_token';

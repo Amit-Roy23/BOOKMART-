@@ -1,7 +1,18 @@
 import { FontAwesome, Ionicons } from "@expo/vector-icons";
 import { useNavigation, router } from "expo-router";
 import React, { memo, useCallback, useState } from "react";
-import { Alert, KeyboardAvoidingView, Platform, ScrollView, StyleSheet, Text, ToastAndroid, TouchableOpacity, View, ActivityIndicator } from "react-native";
+import {
+  Alert,
+  KeyboardAvoidingView,
+  Platform,
+  ScrollView,
+  StyleSheet,
+  Text,
+  ToastAndroid,
+  TouchableOpacity,
+  View,
+  ActivityIndicator,
+} from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import Svg, { Path } from "react-native-svg";
 import { useMutation } from "@tanstack/react-query";
@@ -65,8 +76,25 @@ const RegisterScreen: React.FC = () => {
 
   const registerMutation = useMutation({
     mutationFn: registerUser,
-    onSuccess: () => {
-      ToastAndroid.show("Account created successfully!", ToastAndroid.SHORT);
+    onSuccess: async (data) => {
+      // When the server has no email service set up, the account is active straight away
+      // and the response already carries login tokens: skip the code screen.
+      if (data?.verification_required === false && data?.tokens?.access) {
+        await SecureStore.setItemAsync("accessToken", data.tokens.access);
+        await SecureStore.setItemAsync("refreshToken", data.tokens.refresh);
+        try {
+          const pushToken = await SecureStore.getItemAsync("pushToken");
+          if (pushToken) {
+            await api.post(ENDPOINTS.NOTIFICATIONS.DEVICES, { expo_push_token: pushToken });
+          }
+        } catch (err) {
+          console.error("Failed to register push token after sign-up:", err);
+        }
+        showToastOrAlert("Account created successfully!");
+        router.replace("/(auth)/Personalization");
+        return;
+      }
+      showToastOrAlert("Account created! We sent a 4-digit code to your email.");
       navigation.replace("VerifyEmail", { email });
     },
     onError: (error: any) => {
@@ -106,8 +134,12 @@ const RegisterScreen: React.FC = () => {
       showToastOrAlert("Password is required");
       return false;
     }
-    if (password.length < 6) {
-      showToastOrAlert("Password must be at least 6 characters");
+    if (password.length < 8) {
+      showToastOrAlert("Password must be at least 8 characters");
+      return false;
+    }
+    if (/^\d+$/.test(password)) {
+      showToastOrAlert("Password cannot be only numbers");
       return false;
     }
     if (!acceptedTerms) {
@@ -223,10 +255,7 @@ const RegisterScreen: React.FC = () => {
   return (
     <SafeAreaView style={styles.safeArea} edges={["top", "bottom", "left", "right"]}>
       <StatusBar style="dark" />
-      <KeyboardAvoidingView
-        behavior={Platform.OS === "ios" ? "padding" : undefined}
-        style={styles.keyboardView}
-      >
+      <KeyboardAvoidingView behavior={Platform.OS === "ios" ? "padding" : undefined} style={styles.keyboardView}>
         <ScrollView
           contentContainerStyle={styles.scrollContent}
           showsVerticalScrollIndicator={false}
@@ -278,8 +307,7 @@ const RegisterScreen: React.FC = () => {
               style={styles.checkboxContainer}
               labelComponent={
                 <Text style={styles.termsText}>
-                  I agree to the{" "}
-                  <Text style={styles.termsLink}>Terms of Service</Text> and{" "}
+                  I agree to the <Text style={styles.termsLink}>Terms of Service</Text> and{" "}
                   <Text style={styles.termsLink}>Privacy Policy</Text>
                 </Text>
               }

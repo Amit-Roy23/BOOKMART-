@@ -10,7 +10,9 @@ import { AuthCard, AuthHero } from '@/components/auth/auth-hero';
 import { Button, Input } from '@/components/ui/primitives';
 import { api, getErrorMessage } from '@/lib/api';
 import { ENDPOINTS } from '@/lib/endpoints';
+import { useAuth } from '@/providers/auth-provider';
 import { useToast } from '@/providers/toast-provider';
+import type { Tokens } from '@/types/api';
 
 const schema = z.object({
   full_name: z.string().trim().min(2, 'Enter your full name'),
@@ -26,6 +28,7 @@ type FormValues = z.infer<typeof schema>;
 export default function RegisterPage() {
   const router = useRouter();
   const toast = useToast();
+  const { signIn } = useAuth();
   const {
     register,
     handleSubmit,
@@ -35,7 +38,17 @@ export default function RegisterPage() {
   const onSubmit = async ({ full_name, email, password }: FormValues) => {
     const values = { full_name, email, password };
     try {
-      await api.post(ENDPOINTS.AUTH.REGISTER, values);
+      const { data } = await api.post<{ verification_required?: boolean; tokens?: Tokens }>(
+        ENDPOINTS.AUTH.REGISTER,
+        values
+      );
+      if (data.verification_required === false && data.tokens) {
+        // The server has no email service set up, so the account is active already.
+        signIn(data.tokens);
+        toast.success('Account created! Let’s personalise Bookmart for you.');
+        router.replace('/onboarding');
+        return;
+      }
       toast.success('Account created! We sent a 4-digit code to your email.');
       router.push(`/verify-email?email=${encodeURIComponent(values.email)}`);
     } catch (err) {

@@ -2,6 +2,9 @@ import type { NextConfig } from 'next';
 
 const nextConfig: NextConfig = {
   output: 'standalone',
+  // The API is called with trailing slashes (/api/v1/auth/login/); don't redirect them.
+  skipTrailingSlashRedirect: true,
+  serverExternalPackages: ['mongodb'],
   reactCompiler: true,
   allowedDevOrigins: [
     'localhost',

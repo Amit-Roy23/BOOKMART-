@@ -3,6 +3,6 @@
  * Fallback to the default production API URL if not defined.
  */
 export const getApiUrl = (): string => {
-  return process.env.EXPO_PUBLIC_API_URL || "https://bookmart-ej4t.onrender.com/api/v1";
+  // Set EXPO_PUBLIC_API_URL in bookmart-app/.env, e.g. https://your-project.vercel.app/api/v1
+  return process.env.EXPO_PUBLIC_API_URL || "http://localhost:3000/api/v1";
 };
-
