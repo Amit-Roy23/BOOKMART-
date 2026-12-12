@@ -24,8 +24,10 @@ export const env = {
     }
     return uri;
   },
-  get dbName(): string | undefined {
-    return readEnv('MONGODB_DB') || undefined;
+  /** MONGODB_DB, else the database named in the URI, else "bookmart" (never the driver's "test"). */
+  get dbName(): string {
+    const fromUri = /^mongodb(?:\+srv)?:\/\/[^/]+\/([^?]+)/.exec(env.mongoUri)?.[1];
+    return readEnv('MONGODB_DB') || (fromUri ? decodeURIComponent(fromUri) : 'bookmart');
   },
   get jwtSecret(): Uint8Array {
     const secret =
