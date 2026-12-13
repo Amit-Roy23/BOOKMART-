@@ -11,10 +11,13 @@ const MAX_IMAGE_BYTES = 5 * 1024 * 1024;
 export async function saveImage(file: File, field: string): Promise<string> {
   const type = file.type || 'application/octet-stream';
   if (!type.startsWith('image/')) throw badRequest({ [field]: 'Only image files are allowed.' });
-  if (file.size > MAX_IMAGE_BYTES) throw badRequest({ [field]: 'Image size must not exceed 5 MB.' });
+  if (file.size > MAX_IMAGE_BYTES)
+    throw badRequest({ [field]: 'Image size must not exceed 5 MB.' });
   const id = await nextId('media');
   const data = Buffer.from(await file.arrayBuffer());
-  await (await col('media')).insertOne({
+  await (
+    await col('media')
+  ).insertOne({
     _id: id,
     content_type: type,
     size: file.size,

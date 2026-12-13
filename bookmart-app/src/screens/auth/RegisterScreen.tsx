@@ -1,3 +1,4 @@
+import { goToHome } from "@/utils/platformMode";
 import { FontAwesome, Ionicons } from "@expo/vector-icons";
 import { useNavigation, router } from "expo-router";
 import React, { memo, useCallback, useState } from "react";
@@ -176,7 +177,7 @@ const RegisterScreen: React.FC = () => {
       }
 
       await AsyncStorage.setItem("@bookmart:is_logged_in", "true");
-      router.replace("/(tabs)/home");
+      goToHome();
     },
     onError: (error: any) => {
       const message = error?.response?.data?.detail || "Social authentication failed.";

@@ -1,3 +1,4 @@
+import { goToHome } from "@/utils/platformMode";
 import { COLORS } from "@/constants/colors";
 import { rem } from "@/utils/responsive";
 import AsyncStorage from "@react-native-async-storage/async-storage";
@@ -64,7 +65,7 @@ export default function SplashScreen({ isLoadingFonts = false }: SplashScreenPro
           // Ensure a minimum splash screen duration of 1800ms for smooth/premium branding
           setTimeout(() => {
             if (isLoggedIn === "true") {
-              router.replace("/(tabs)/home");
+              goToHome();
             } else if (token) {
               // Token exists, but not fully onboarded/logged in. Go to Personalization.
               router.replace("/(auth)/Personalization");

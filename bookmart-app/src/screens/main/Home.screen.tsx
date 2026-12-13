@@ -14,6 +14,7 @@ import InstituteBooks from "@/components/ui/InstituteBooks";
 import NearestBooks from "@/components/ui/NearestBooks";
 import PromoBanner, { PromoBannerItem } from "@/components/ui/PromoBanner";
 import SearchBar from "@/components/ui/SearchBar";
+import { ModeSwitch } from "@/components/store/StoreUI";
 import { COLORS } from "@/constants/colors";
 import { FONTS } from "@/constants/fonts";
 import { SPACING } from "@/constants/spacings";
@@ -80,12 +81,7 @@ const HomeScreen = () => {
     setRefreshing(true);
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
     try {
-      await Promise.all([
-        refetchListings(),
-        refetchProfile(),
-        refetchRecommendations(),
-        refetchAuthors(),
-      ]);
+      await Promise.all([refetchListings(), refetchProfile(), refetchRecommendations(), refetchAuthors()]);
     } catch (err) {
       console.log("Error refreshing home feed:", err);
     } finally {
@@ -104,9 +100,7 @@ const HomeScreen = () => {
     (item: any) => ({
       id: String(item.id),
       title: item.book?.title || item.title || "Untitled Book",
-      author:
-        item.book?.authors?.map((a: any) => (typeof a === "string" ? a : a.name)).join(", ") ||
-        "Unknown Author",
+      author: item.book?.authors?.map((a: any) => (typeof a === "string" ? a : a.name)).join(", ") || "Unknown Author",
       price: typeof item.price === "number" ? item.price : parseFloat(item.price) || 0,
       coverUri:
         item.listing_images?.find((img: any) => String(img.label || "").toUpperCase() === "FRONT_COVER")?.image_url ||
@@ -149,9 +143,7 @@ const HomeScreen = () => {
   const collegeBooks = useMemo(() => {
     if (!allListings || allListings.length === 0) return [];
     const collegeId = userProfile?.college?.id;
-    const filtered = allListings.filter(
-      (item: any) => !collegeId || item.seller?.profile?.college?.id === collegeId
-    );
+    const filtered = allListings.filter((item: any) => !collegeId || item.seller?.profile?.college?.id === collegeId);
     return (filtered.length > 0 ? filtered : allListings).slice(0, 6).map(mapListingToBook);
   }, [allListings, userProfile, mapListingToBook]);
 
@@ -362,6 +354,12 @@ const HomeScreen = () => {
           />
         }
       >
+        {/* ── Marketplace / Bookmart Store switch ── */}
+        <ModeSwitch
+          mode="C2C"
+          style={{ marginHorizontal: SPACING.md, marginTop: SPACING.sm, marginBottom: SPACING.md }}
+        />
+
         {/* ── Promo Carousel ── */}
         <PromoBanner onCtaPress={handleCtaPress} />
 
@@ -388,11 +386,7 @@ const HomeScreen = () => {
 
         {/* ── Authors (Shown only when authors have listed books) ── */}
         {authors.length > 0 && (
-          <AuthorsSection
-            authors={authors}
-            onAuthorPress={handleAuthorPress}
-            onSeeAllPress={handleAuthorSeeAllPress}
-          />
+          <AuthorsSection authors={authors} onAuthorPress={handleAuthorPress} onSeeAllPress={handleAuthorSeeAllPress} />
         )}
 
         {/* ── Recently Added ── */}
@@ -506,4 +500,3 @@ const styles = StyleSheet.create({
     color: COLORS.white,
   },
 });
-

@@ -1,7 +1,8 @@
 'use client';
 
 import Link from 'next/link';
-import { useMemo } from 'react';
+import { useRouter } from 'next/navigation';
+import { useEffect, useMemo } from 'react';
 import { IoAddCircle, IoBookOutline } from 'react-icons/io5';
 import { HomeHeader, SearchBarLink } from '@/components/app/home-header';
 import {
@@ -14,12 +15,14 @@ import {
   toBookView,
   TrendingSection,
 } from '@/components/book/book-cards';
+import { ModeSwitch } from '@/components/store/store-ui';
 import { AuthorsStrip, CategoriesRow, PromoBanner } from '@/components/home/home-sections';
 import { ErrorState, Skeleton } from '@/components/ui/primitives';
 import { useAuthors, useAvailableListings } from '@/hooks/use-api';
 import { useGeolocation } from '@/hooks/use-geolocation';
 import { getErrorMessage } from '@/lib/api';
 import { distanceKm } from '@/lib/geo';
+import { getPlatformMode, setPlatformMode } from '@/lib/platform-mode';
 import { useAuth } from '@/providers/auth-provider';
 
 const ENDING_WINDOW_MS = 12 * 24 * 60 * 60 * 1000; // the app's 12-day listing window
@@ -51,8 +54,25 @@ function HomeSkeleton() {
   );
 }
 
+const OPENED_KEY = 'bookmart:opened';
+
 export default function HomePage() {
   const { profile } = useAuth();
+  const router = useRouter();
+
+  // On the first visit of a session, open the side the user used last (like the app).
+  // Coming here later means the user chose the Marketplace.
+  useEffect(() => {
+    let firstVisit = false;
+    try {
+      firstVisit = !sessionStorage.getItem(OPENED_KEY);
+      sessionStorage.setItem(OPENED_KEY, '1');
+    } catch {
+      // Storage blocked: just stay on the Marketplace.
+    }
+    if (firstVisit && getPlatformMode() === 'B2C') router.replace('/store');
+    else setPlatformMode('C2C');
+  }, [router]);
   const { coords } = useGeolocation({ auto: false });
   const listingsQuery = useAvailableListings();
   const { data: authorsData = [] } = useAuthors();
@@ -99,6 +119,9 @@ export default function HomePage() {
   return (
     <>
       <HomeHeader />
+      <div className="mb-4 px-6">
+        <ModeSwitch mode="C2C" className="mx-auto max-w-md" />
+      </div>
       <SearchBarLink />
       {listingsQuery.isLoading ? (
         <HomeSkeleton />

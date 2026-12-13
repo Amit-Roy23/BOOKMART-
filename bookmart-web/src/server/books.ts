@@ -15,7 +15,8 @@ export function normalizeCategory(name: string): string {
     return CANONICAL_GENRES.find((g) => g.name.toLowerCase() === n || g.slug === n)!.name;
   }
   if (has(['comic', 'manga', 'graphic novel', 'cartoon', 'anime', 'superhero'])) return 'Comics';
-  if (has(['fiction', 'fantasy', 'sci-fi', 'mystery', 'thriller', 'romance', 'novel', 'drama'])) return 'Fiction';
+  if (has(['fiction', 'fantasy', 'sci-fi', 'mystery', 'thriller', 'romance', 'novel', 'drama']))
+    return 'Fiction';
   if (
     has([
       'academic',
@@ -37,11 +38,33 @@ export function normalizeCategory(name: string): string {
   ) {
     return 'Academic';
   }
-  if (has(['self-help', 'self help', 'motivation', 'productivity', 'psychology', 'mental', 'wellness', 'habit'])) {
+  if (
+    has([
+      'self-help',
+      'self help',
+      'motivation',
+      'productivity',
+      'psychology',
+      'mental',
+      'wellness',
+      'habit',
+    ])
+  ) {
     return 'Self Help';
   }
   if (has(['biography', 'autobiography', 'memoir', 'life story', 'diary'])) return 'Biography';
-  if (has(['business', 'finance', 'economics', 'investing', 'management', 'startup', 'entrepreneur', 'marketing'])) {
+  if (
+    has([
+      'business',
+      'finance',
+      'economics',
+      'investing',
+      'management',
+      'startup',
+      'entrepreneur',
+      'marketing',
+    ])
+  ) {
     return 'Business';
   }
   if (has(['literature', 'classic', 'poetry', 'plays', 'essay', 'prose'])) return 'Literature';
@@ -61,7 +84,8 @@ export async function genreIdsFor(input: string[]): Promise<number[]> {
       name = normalizeCategory(raw);
     }
     const genre = await genres.findOne({ slug: slugify(name) });
-    if (genre && !ids.includes(genre._id as unknown as number)) ids.push(genre._id as unknown as number);
+    if (genre && !ids.includes(genre._id as unknown as number))
+      ids.push(genre._id as unknown as number);
   }
   return ids;
 }
@@ -101,7 +125,9 @@ export async function upsertTags(names: string[]): Promise<string[]> {
   for (const name of clean) {
     const slug = slugify(name);
     if (!(await tags.findOne({ slug }))) {
-      await tags.insertOne({ _id: await nextId('tags'), name, slug, created_at: new Date() } as never).catch(() => undefined);
+      await tags
+        .insertOne({ _id: await nextId('tags'), name, slug, created_at: new Date() } as never)
+        .catch(() => undefined);
     }
   }
   return clean;
@@ -144,7 +170,9 @@ export async function createBook(data: {
 
 export async function addGenresToBook(book: Doc, genreIds: number[]): Promise<void> {
   if (!genreIds.length) return;
-  await (await col('books')).updateOne({ _id: book._id }, { $addToSet: { genre_ids: { $each: genreIds } } });
+  await (
+    await col('books')
+  ).updateOne({ _id: book._id }, { $addToSet: { genre_ids: { $each: genreIds } } });
   book.genre_ids = [...new Set([...(book.genre_ids ?? []), ...genreIds])];
 }
 
@@ -180,11 +208,15 @@ function workUrl(key: string): string {
 
 function textOf(value: unknown): string {
   if (!value) return '';
-  if (typeof value === 'object' && value && 'value' in value) return String((value as Doc).value ?? '');
+  if (typeof value === 'object' && value && 'value' in value)
+    return String((value as Doc).value ?? '');
   return String(value);
 }
 
-export async function importFromOpenLibrary(key: string, genreInput: string[] = []): Promise<{ book: Doc; created: boolean }> {
+export async function importFromOpenLibrary(
+  key: string,
+  genreInput: string[] = []
+): Promise<{ book: Doc; created: boolean }> {
   const books = await col('books');
   const existing = await books.findOne({ openlibrary_key: key });
   if (existing) {
@@ -266,8 +298,12 @@ export async function searchOpenLibrary(query: string, limit = 10): Promise<Doc[
 }
 
 export async function bookCreatedOut(book: Doc, created: boolean) {
-  const authors = await (await col('authors')).find({ _id: { $in: book.author_ids ?? [] } } as never).toArray();
-  const genres = await (await col('genres')).find({ _id: { $in: book.genre_ids ?? [] } } as never).toArray();
+  const authors = await (await col('authors'))
+    .find({ _id: { $in: book.author_ids ?? [] } } as never)
+    .toArray();
+  const genres = await (await col('genres'))
+    .find({ _id: { $in: book.genre_ids ?? [] } } as never)
+    .toArray();
   return {
     created,
     book_id: book._id,

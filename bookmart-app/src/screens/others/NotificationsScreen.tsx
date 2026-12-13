@@ -3,7 +3,7 @@ import { FONTS } from "@/constants/fonts";
 import { SPACING } from "@/constants/spacings";
 import { rem } from "@/utils/responsive";
 import { Ionicons } from "@expo/vector-icons";
-import { useNavigation } from "expo-router";
+import { router, useNavigation } from "expo-router";
 import React from "react";
 import { StyleSheet, Text, TouchableOpacity, View, FlatList, ActivityIndicator, Alert } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
@@ -74,12 +74,29 @@ const NotificationsScreen = () => {
     } else if (item.notification_type === "NEW_LISTING") {
       iconName = "book-outline";
       iconColor = COLORS.primary;
+    } else if (item.notification_type === "ORDER_UPDATE") {
+      iconName = "cube-outline";
+      iconColor = COLORS.blue;
+    } else if (item.notification_type === "BOOK_AVAILABLE") {
+      iconName = "storefront-outline";
+      iconColor = COLORS.green;
     }
+
+    // Store notifications open the order or the book they are about.
+    const openTarget = () => {
+      if (!item.is_read) handleMarkAsRead(item.id);
+      const data = item.data || {};
+      if (item.notification_type === "ORDER_UPDATE" && data.order_id) {
+        router.push({ pathname: "/(store-screens)/OrderDetails", params: { id: String(data.order_id) } });
+      } else if (item.notification_type === "BOOK_AVAILABLE" && data.product_id) {
+        router.push({ pathname: "/(store-screens)/StoreProduct", params: { id: String(data.product_id) } });
+      }
+    };
 
     return (
       <TouchableOpacity
         style={[styles.notificationCard, !item.is_read && styles.unreadCard]}
-        onPress={() => handleMarkAsRead(item.id)}
+        onPress={openTarget}
         activeOpacity={0.7}
       >
         <View style={[styles.iconContainer, { backgroundColor: iconColor + "15" }]}>

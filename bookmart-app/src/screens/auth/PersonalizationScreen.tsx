@@ -1,3 +1,4 @@
+import { goToHome } from "@/utils/platformMode";
 import { Feather, FontAwesome5, Ionicons, MaterialCommunityIcons } from "@expo/vector-icons";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { useNavigation, router } from "expo-router";
@@ -256,7 +257,7 @@ export default function PersonalizationScreen() {
       // Mark user as fully onboarded/logged in
       await AsyncStorage.setItem("@bookmart:is_logged_in", "true");
 
-      router.replace("/(tabs)/home");
+      goToHome();
     },
     onError: (error: any) => {
       const message = error?.response?.data?.detail || "Failed to save preferences.";

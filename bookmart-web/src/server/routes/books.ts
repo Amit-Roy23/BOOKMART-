@@ -8,7 +8,17 @@ import {
   importFromOpenLibrary,
   searchOpenLibrary,
 } from '../books';
-import { badRequest, int, json, list, notFound, pageParams, paginated, trimmed, type Ctx } from '../http';
+import {
+  badRequest,
+  int,
+  json,
+  list,
+  notFound,
+  pageParams,
+  paginated,
+  trimmed,
+  type Ctx,
+} from '../http';
 import { authorOut, bookReviewsOut, catalogBooksOut, genreOut } from '../serialize';
 import type { Route } from '../router';
 
@@ -27,14 +37,27 @@ async function listGenres(ctx: Ctx) {
     genres.find().sort({ name: 1 }).skip(skip).limit(size).toArray(),
     genres.countDocuments(),
   ]);
-  return json(paginated(ctx, items.map((g) => genreOut(g, counts.get(g._id as unknown as number) ?? 0)), count, page, size));
+  return json(
+    paginated(
+      ctx,
+      items.map((g) => genreOut(g, counts.get(g._id as unknown as number) ?? 0)),
+      count,
+      page,
+      size
+    )
+  );
 }
 
 async function genreDetail(ctx: Ctx) {
   const key = ctx.params.idOrSlug;
-  const genre = await (await col('genres')).findOne(/^\d+$/.test(key) ? { _id: Number(key) as never } : { slug: key });
+  const genre = await (
+    await col('genres')
+  ).findOne(/^\d+$/.test(key) ? { _id: Number(key) as never } : { slug: key });
   if (!genre) throw notFound();
-  const books = await (await col('books')).find({ genre_ids: genre._id }).sort({ created_at: -1 }).toArray();
+  const books = await (await col('books'))
+    .find({ genre_ids: genre._id })
+    .sort({ created_at: -1 })
+    .toArray();
   return json({ ...genreOut(genre, books.length), books: await catalogBooksOut(ctx, books) });
 }
 
@@ -50,8 +73,15 @@ async function bookFilter(ctx: Ctx): Promise<Doc> {
   const search = trimmed(ctx.query.get('search'));
   if (search) {
     const rx = icontains(search);
-    const authorIds = (await (await col('authors')).find({ name: rx }).project({ _id: 1 }).toArray()).map((a) => a._id);
-    filter.$or = [{ title: rx }, { isbn_13: rx }, { isbn_10: rx }, { author_ids: { $in: authorIds } }];
+    const authorIds = (
+      await (await col('authors')).find({ name: rx }).project({ _id: 1 }).toArray()
+    ).map((a) => a._id);
+    filter.$or = [
+      { title: rx },
+      { isbn_13: rx },
+      { isbn_10: rx },
+      { author_ids: { $in: authorIds } },
+    ];
   }
   return filter;
 }
@@ -85,7 +115,9 @@ async function recommendations(ctx: Ctx) {
   const listings = await col('listings');
   const ids = await listings
     .aggregate([
-      { $match: { status: 'AVAILABLE', ...(ctx.userId ? { seller_id: { $ne: ctx.userId } } : {}) } },
+      {
+        $match: { status: 'AVAILABLE', ...(ctx.userId ? { seller_id: { $ne: ctx.userId } } : {}) },
+      },
       { $group: { _id: '$book_id', latest: { $max: '$created_at' } } },
       { $sort: { latest: -1 } },
     ])
@@ -144,7 +176,8 @@ async function createBookReview(ctx: Ctx) {
   const bookId = int(fields.book, 'book');
   if (bookId === undefined) throw badRequest({ book: 'This field is required.' });
   const rating = int(fields.rating, 'rating');
-  if (rating === undefined || rating < 1 || rating > 5) throw badRequest({ rating: 'Rating must be between 1 and 5.' });
+  if (rating === undefined || rating < 1 || rating > 5)
+    throw badRequest({ rating: 'Rating must be between 1 and 5.' });
   if (!(await (await col('books')).findOne({ _id: bookId as never }))) {
     throw badRequest({ book: `Invalid pk "${bookId}" - object does not exist.` });
   }
@@ -168,24 +201,44 @@ async function search(ctx: Ctx) {
   const q = trimmed(ctx.query.get('q'));
   if (!q) return json([]);
   const rx = icontains(q);
-  const authorIds = (await (await col('authors')).find({ name: rx }).project({ _id: 1 }).toArray()).map((a) => a._id);
-  const local = await (await col('books'))
-    .find({ $or: [{ title: rx }, { isbn_13: rx }, { isbn_10: rx }, { openlibrary_key: q }, { author_ids: { $in: authorIds } }] })
+  const authorIds = (
+    await (await col('authors')).find({ name: rx }).project({ _id: 1 }).toArray()
+  ).map((a) => a._id);
+  const local = await (
+    await col('books')
+  )
+    .find({
+      $or: [
+        { title: rx },
+        { isbn_13: rx },
+        { isbn_10: rx },
+        { openlibrary_key: q },
+        { author_ids: { $in: authorIds } },
+      ],
+    })
     .limit(10)
     .toArray();
   if (local.length) {
-    const authors = await (await col('authors')).find({ _id: { $in: local.flatMap((b) => b.author_ids ?? []) } } as never).toArray();
-    const genres = await (await col('genres')).find({ _id: { $in: local.flatMap((b) => b.genre_ids ?? []) } } as never).toArray();
+    const authors = await (await col('authors'))
+      .find({ _id: { $in: local.flatMap((b) => b.author_ids ?? []) } } as never)
+      .toArray();
+    const genres = await (await col('genres'))
+      .find({ _id: { $in: local.flatMap((b) => b.genre_ids ?? []) } } as never)
+      .toArray();
     return json(
       local.map((b) => ({
         id: b._id,
         openlibrary_key: b.openlibrary_key ?? null,
         title: b.title,
-        authors: (b.author_ids ?? []).map((id: number) => authors.find((a) => a._id === id)?.name).filter(Boolean),
+        authors: (b.author_ids ?? [])
+          .map((id: number) => authors.find((a) => a._id === id)?.name)
+          .filter(Boolean),
         isbn13: b.isbn_13 ?? null,
         published_year: b.published_date ? Number(String(b.published_date).slice(0, 4)) : null,
         cover_url: b.cover_url || null,
-        genres: (b.genre_ids ?? []).map((id: number) => genres.find((g) => g._id === id)?.name).filter(Boolean),
+        genres: (b.genre_ids ?? [])
+          .map((id: number) => genres.find((g) => g._id === id)?.name)
+          .filter(Boolean),
         is_local: true,
       }))
     );
@@ -207,9 +260,11 @@ async function manualCreate(ctx: Ctx) {
   const { fields } = await ctx.body();
   const title = trimmed(fields.title);
   if (!title) throw badRequest({ title: 'This field is required.' });
-  if (title.length > 255) throw badRequest({ title: 'Ensure this field has no more than 255 characters.' });
+  if (title.length > 255)
+    throw badRequest({ title: 'Ensure this field has no more than 255 characters.' });
   const authorNames = list(fields.authors).length ? list(fields.authors) : list(fields.author);
-  if (!authorNames.length) throw badRequest("At least one author must be specified in 'author' or 'authors'.");
+  if (!authorNames.length)
+    throw badRequest("At least one author must be specified in 'author' or 'authors'.");
   const authors = await Promise.all(authorNames.map((n) => getOrCreateAuthor(n)));
   const year = int(fields.published_year, 'published_year');
   const book = await createBook({
