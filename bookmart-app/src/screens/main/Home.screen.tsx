@@ -14,7 +14,6 @@ import InstituteBooks from "@/components/ui/InstituteBooks";
 import NearestBooks from "@/components/ui/NearestBooks";
 import PromoBanner, { PromoBannerItem } from "@/components/ui/PromoBanner";
 import SearchBar from "@/components/ui/SearchBar";
-import { ModeSwitch } from "@/components/store/StoreUI";
 import { COLORS } from "@/constants/colors";
 import { FONTS } from "@/constants/fonts";
 import { SPACING } from "@/constants/spacings";
@@ -354,12 +353,6 @@ const HomeScreen = () => {
           />
         }
       >
-        {/* ── Marketplace / Bookmart Store switch ── */}
-        <ModeSwitch
-          mode="C2C"
-          style={{ marginHorizontal: SPACING.md, marginTop: SPACING.sm, marginBottom: SPACING.md }}
-        />
-
         {/* ── Promo Carousel ── */}
         <PromoBanner onCtaPress={handleCtaPress} />
 

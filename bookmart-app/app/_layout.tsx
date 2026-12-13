@@ -177,8 +177,11 @@ export default function RootLayout() {
             <Stack screenOptions={{ headerShown: false }}>
               <Stack.Screen name="index" />
               <Stack.Screen name="(auth)" />
-              <Stack.Screen name="(tabs)" />
+              {/* Marketplace and Store cross-fade while the tab bar morphs between them */}
+              <Stack.Screen name="(tabs)" options={{ animation: "fade", animationDuration: 220 }} />
+              <Stack.Screen name="(store)" options={{ animation: "fade", animationDuration: 220 }} />
               <Stack.Screen name="(screens)" />
+              <Stack.Screen name="(store-screens)" />
             </Stack>
           </PaperProvider>
         </QueryClientProvider>
