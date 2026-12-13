@@ -172,6 +172,9 @@ const CustomTabBar: React.FC<CustomTabBarProps> = memo(({ state, descriptors, em
   const routeCount = state.routes.length;
   const tabWidth = barWidth / routeCount;
   const pillWidth = Math.min(tabWidth * 0.82, rem(3.4));
+  // Plain numbers only inside useAnimatedStyle: it runs on the UI thread, where app
+  // functions such as rem() can't be called.
+  const riseOffset = rem(4.5);
 
   // ── Sliding bubble behind the focused tab ──
   const pillTranslateX = useSharedValue(state.index * tabWidth + (tabWidth - pillWidth) / 2);
@@ -267,7 +270,7 @@ const CustomTabBar: React.FC<CustomTabBarProps> = memo(({ state, descriptors, em
       { translateX: interpolate(barSquish.value, [0, 1], [barWidth * 0.5, 0]) },
       { scaleX: interpolate(barSquish.value, [0, 1], [0.05, 1]) },
       // …or rise up with a little overshoot after a switch.
-      { translateY: interpolate(barRise.value, [0, 1], [rem(4.5), 0]) },
+      { translateY: interpolate(barRise.value, [0, 1], [riseOffset, 0]) },
       { scale: interpolate(barRise.value, [0, 1], [0.85, 1]) },
     ],
   }));
