@@ -1,3 +1,4 @@
+import type { LegacyPanGesture } from "react-native-gesture-handler";
 import { Image } from "expo-image";
 import { LinearGradient } from "expo-linear-gradient";
 import React from "react";
@@ -66,7 +67,8 @@ const EditorsChoiceComp = ({ item, onBookPress }: EditorsChoiceCompProps) => {
         scrollAnimationDuration={600}
         onConfigurePanGesture={(gesture) => {
           "worklet";
-          gesture.activeOffsetX([-15, 15]);
+          // The carousel still builds a classic Gesture.Pan(); its typings point at the new v3 type.
+          (gesture as unknown as LegacyPanGesture).activeOffsetX([-15, 15]);
         }}
         style={{
           width: "100%",

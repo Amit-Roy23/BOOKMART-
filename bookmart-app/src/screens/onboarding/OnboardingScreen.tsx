@@ -6,6 +6,7 @@ import {
   Dimensions,
   NativeScrollEvent,
   NativeSyntheticEvent,
+  type ScrollViewInstance,
   ScrollView,
   StyleSheet,
   Text,
@@ -170,7 +171,7 @@ const SLIDES: SlideItem[] = [
 export default function OnboardingScreen() {
   const navigation = useNavigation<any>();
   const insets = useSafeAreaInsets();
-  const scrollRef = useRef<ScrollView>(null);
+  const scrollRef = useRef<ScrollViewInstance>(null);
   const [activeIndex, setActiveIndex] = useState(0);
 
   const handleScroll = (event: NativeSyntheticEvent<NativeScrollEvent>) => {

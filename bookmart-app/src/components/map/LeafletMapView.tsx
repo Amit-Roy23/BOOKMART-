@@ -1,7 +1,11 @@
 import { COLORS } from "@/constants/colors";
 import React, { forwardRef, useEffect, useImperativeHandle, useRef } from "react";
 import { StyleSheet, View } from "react-native";
-import { WebView } from "react-native-webview";
+import { WebView, type WebViewProps } from "react-native-webview";
+
+// react-native-webview 14 declares `WebView<P = undefined>`, which makes its JSX props `never`
+// in TypeScript. Re-type it with the real props; runtime behaviour is unchanged.
+const MapWebView = WebView as unknown as React.ComponentType<WebViewProps & { ref?: React.Ref<WebView> }>;
 
 export interface LeafletMapViewRef {
   centerOnUser: () => void;
@@ -335,7 +339,7 @@ const LeafletMapView = forwardRef<LeafletMapViewRef, LeafletMapViewProps>(
 
     return (
       <View style={styles.container}>
-        <WebView
+        <MapWebView
           ref={webViewRef}
           originWhitelist={["*"]}
           source={{ html: htmlContent }}

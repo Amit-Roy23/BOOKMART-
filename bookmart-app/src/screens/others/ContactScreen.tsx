@@ -131,7 +131,9 @@ const ContactsScreen = () => {
   const filteredContacts = useMemo(() => {
     const query = searchQuery.trim().toLowerCase();
     if (!query) return contacts;
-    return contacts.filter((c: any) => c.name.toLowerCase().includes(query) || c.bookTitle.toLowerCase().includes(query));
+    return contacts.filter(
+      (c: any) => c.name.toLowerCase().includes(query) || c.bookTitle.toLowerCase().includes(query)
+    );
   }, [searchQuery, contacts]);
 
   // Split into pinned and recent (only when search query is empty)
@@ -239,7 +241,7 @@ const ContactsScreen = () => {
 
   return (
     <View style={[styles.container, { paddingTop: insets.top }]}>
-      <StatusBar barStyle="dark-content" backgroundColor={COLORS.background} />
+      <StatusBar barStyle="dark-content" />
 
       {/* Custom screen header */}
       <Header

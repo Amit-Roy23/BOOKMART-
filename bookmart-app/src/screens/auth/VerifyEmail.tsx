@@ -16,7 +16,8 @@ import {
   StyleSheet,
   Text,
   TextInput,
-  TextInputKeyPressEventData,
+  type TextInputInstance,
+  type TextInputKeyPressEvent,
   ToastAndroid,
   TouchableOpacity,
   View,
@@ -37,7 +38,7 @@ const VerifyEmail = () => {
   const { email } = route.params || { email: "your email" };
   const [otp, setOtp] = useState(["", "", "", ""]);
   const [focusedIndex, setFocusedIndex] = useState<number | null>(0);
-  const inputRefs = useRef<Array<TextInput | null>>([]);
+  const inputRefs = useRef<Array<TextInputInstance | null>>([]);
 
   // 5 minutes = 300 seconds
   const [timer, setTimer] = useState(5 * 60);
@@ -75,7 +76,7 @@ const VerifyEmail = () => {
     }
   }, []);
 
-  const handleKeyPress = useCallback((e: NativeSyntheticEvent<TextInputKeyPressEventData>, index: number) => {
+  const handleKeyPress = useCallback((e: TextInputKeyPressEvent, index: number) => {
     if (e.nativeEvent.key === "Backspace" && index > 0) {
       setOtp((prev) => {
         if (prev[index] === "") {
@@ -177,10 +178,7 @@ const VerifyEmail = () => {
   return (
     <SafeAreaView style={styles.safeArea} edges={["top", "bottom", "left", "right"]}>
       <StatusBar style="dark" />
-      <KeyboardAvoidingView
-        behavior={Platform.OS === "ios" ? "padding" : undefined}
-        style={styles.keyboardView}
-      >
+      <KeyboardAvoidingView behavior={Platform.OS === "ios" ? "padding" : undefined} style={styles.keyboardView}>
         <ScrollView
           contentContainerStyle={styles.scrollContent}
           showsVerticalScrollIndicator={false}
