@@ -29,7 +29,8 @@ const COMMON_PASSWORDS = new Set([
 
 export function validatePassword(password: string, field = 'password'): void {
   const problems: string[] = [];
-  if (password.length < 8) problems.push('This password is too short. It must contain at least 8 characters.');
+  if (password.length < 8)
+    problems.push('This password is too short. It must contain at least 8 characters.');
   if (/^\d+$/.test(password)) problems.push('This password is entirely numeric.');
   if (COMMON_PASSWORDS.has(password.toLowerCase())) problems.push('This password is too common.');
   if (problems.length) throw badRequest({ [field]: problems });
@@ -93,12 +94,13 @@ export async function rotateRefreshToken(refresh: string) {
 export async function revokeRefreshToken(refresh: string): Promise<boolean> {
   const payload = await verify(refresh, 'refresh');
   if (!payload?.jti) return false;
-  await (await col('revoked_tokens'))
-    .updateOne(
-      { _id: payload.jti as never },
-      { $set: { expires_at: new Date((payload.exp ?? 0) * 1000) } },
-      { upsert: true }
-    );
+  await (
+    await col('revoked_tokens')
+  ).updateOne(
+    { _id: payload.jti as never },
+    { $set: { expires_at: new Date((payload.exp ?? 0) * 1000) } },
+    { upsert: true }
+  );
   return true;
 }
 
@@ -124,7 +126,11 @@ export async function createOtp(userId: number, purpose: OtpPurpose): Promise<st
   return code;
 }
 
-export async function consumeOtp(userId: number, purpose: OtpPurpose, code: string): Promise<boolean> {
+export async function consumeOtp(
+  userId: number,
+  purpose: OtpPurpose,
+  code: string
+): Promise<boolean> {
   const otps = await col('otps');
   const record = await otps.findOne({ user_id: userId, purpose, expires_at: { $gt: new Date() } });
   if (!record) return false;
@@ -142,7 +148,9 @@ export async function consumeOtp(userId: number, purpose: OtpPurpose, code: stri
 
 export async function sendOtpEmail(user: Doc, code: string, purpose: OtpPurpose): Promise<void> {
   const subject =
-    purpose === 'ACTIVATION' ? 'Your Bookmart verification code' : 'Your Bookmart password reset code';
+    purpose === 'ACTIVATION'
+      ? 'Your Bookmart verification code'
+      : 'Your Bookmart password reset code';
   const intro =
     purpose === 'ACTIVATION'
       ? 'Use this code to verify your email address:'

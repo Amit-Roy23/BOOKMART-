@@ -5,10 +5,14 @@ import { absoluteUrl } from './media';
 /** JSON shapes returned to the app and website (they match the old Django API). */
 
 const byId = (docs: Doc[]) => new Map(docs.map((d) => [d._id as number, d]));
-const uniq = (ids: (number | null | undefined)[]) =>
-  [...new Set(ids.filter((v): v is number => typeof v === 'number'))];
+const uniq = (ids: (number | null | undefined)[]) => [
+  ...new Set(ids.filter((v): v is number => typeof v === 'number')),
+];
 
-async function load(name: string, ids: (number | null | undefined)[]): Promise<Map<number, Doc>> {
+export async function load(
+  name: string,
+  ids: (number | null | undefined)[]
+): Promise<Map<number, Doc>> {
   const list = uniq(ids);
   if (!list.length) return new Map();
   return byId(await (await col(name)).find({ _id: { $in: list } } as never).toArray());
@@ -42,7 +46,10 @@ export function collegeOut(college?: Doc | null) {
 async function profileStats(userId: number) {
   const listings = await col('listings');
   const [views] = await listings
-    .aggregate([{ $match: { seller_id: userId } }, { $group: { _id: null, total: { $sum: '$views_count' } } }])
+    .aggregate([
+      { $match: { seller_id: userId } },
+      { $group: { _id: null, total: { $sum: '$views_count' } } },
+    ])
     .toArray();
   const active = await listings.countDocuments({ seller_id: userId, status: 'AVAILABLE' });
   const contacts = await (await col('contacts')).countDocuments({ seller_id: userId });
@@ -56,7 +63,9 @@ async function profileStats(userId: number) {
 /** Your own profile (includes email and date of birth). */
 export async function profileOut(ctx: Ctx, user: Doc) {
   const p = user.profile ?? {};
-  const college = p.college_id ? await (await col('colleges')).findOne({ _id: p.college_id }) : null;
+  const college = p.college_id
+    ? await (await col('colleges')).findOne({ _id: p.college_id })
+    : null;
   return {
     id: user._id,
     user_id: user._id,
@@ -122,8 +131,14 @@ export function authorOut(author: Doc) {
 }
 
 async function bookParts(books: Doc[]) {
-  const authors = await load('authors', books.flatMap((b) => b.author_ids ?? []));
-  const genres = await load('genres', books.flatMap((b) => b.genre_ids ?? []));
+  const authors = await load(
+    'authors',
+    books.flatMap((b) => b.author_ids ?? [])
+  );
+  const genres = await load(
+    'genres',
+    books.flatMap((b) => b.genre_ids ?? [])
+  );
   return { authors, genres };
 }
 
@@ -139,9 +154,7 @@ function bookNested(book: Doc, authors: Map<number, Doc>, genres: Map<number, Do
     isbn_13: book.isbn_13 ?? null,
     isbn_10: book.isbn_10 ?? null,
     openlibrary_key: book.openlibrary_key ?? null,
-    genres: (book.genre_ids ?? [])
-      .map((id: number) => genres.get(id)?.name)
-      .filter(Boolean),
+    genres: (book.genre_ids ?? []).map((id: number) => genres.get(id)?.name).filter(Boolean),
     description: book.description ?? '',
     publisher: book.publisher ?? '',
     published_date: book.published_date ?? null,
@@ -166,7 +179,10 @@ export function isBoosted(listing: Doc): boolean {
 
 export async function listingsOut(ctx: Ctx, listings: Doc[]): Promise<Doc[]> {
   if (!listings.length) return [];
-  const books = await load('books', listings.map((l) => l.book_id));
+  const books = await load(
+    'books',
+    listings.map((l) => l.book_id)
+  );
   const { authors, genres } = await bookParts([...books.values()]);
   const sellers = await loadUsers(listings.map((l) => l.seller_id));
   const favorites = new Set<number>();
@@ -218,7 +234,9 @@ export async function listingOut(ctx: Ctx, listing: Doc): Promise<Doc> {
 export async function catalogBooksOut(ctx: Ctx, books: Doc[]): Promise<Doc[]> {
   if (!books.length) return [];
   const { authors } = await bookParts(books);
-  const listings = await (await col('listings'))
+  const listings = await (
+    await col('listings')
+  )
     .find({ book_id: { $in: books.map((b) => b._id) }, status: 'AVAILABLE' })
     .sort({ price: 1 })
     .toArray();
@@ -244,9 +262,7 @@ export async function catalogBooksOut(ctx: Ctx, books: Doc[]): Promise<Doc[]> {
       id: b._id,
       title: b.title,
       cover_url: b.cover_url || offers[0]?.cover_image_url || null,
-      authors: (b.author_ids ?? [])
-        .map((id: number) => authors.get(id)?.name)
-        .filter(Boolean),
+      authors: (b.author_ids ?? []).map((id: number) => authors.get(id)?.name).filter(Boolean),
       isbn_13: b.isbn_13 ?? null,
       lowest_price: offers[0]?.price ?? null,
       discount_percentage: null,
@@ -278,7 +294,8 @@ export function conditionsAtLeast(required: string): string[] {
 export function requirementMatchFilter(req: Doc): Doc {
   const filter: Doc = { status: 'AVAILABLE', seller_id: { $ne: req.user_id } };
   if (req.book_id) filter.book_id = req.book_id;
-  if (req.preferred_condition) filter.condition = { $in: conditionsAtLeast(req.preferred_condition) };
+  if (req.preferred_condition)
+    filter.condition = { $in: conditionsAtLeast(req.preferred_condition) };
   if (req.min_price != null || req.max_price != null) {
     filter.price = {};
     if (req.min_price != null) filter.price.$gte = req.min_price;
@@ -291,7 +308,9 @@ async function matchingCount(req: Doc): Promise<number> {
   const filter = requirementMatchFilter(req);
   if (!req.book_id) {
     // No catalog book linked: match by exact title.
-    const books = await (await col('books'))
+    const books = await (
+      await col('books')
+    )
       .find({ title_lower: (req.book_title ?? '').trim().toLowerCase() })
       .project({ _id: 1 })
       .toArray();
@@ -303,8 +322,14 @@ async function matchingCount(req: Doc): Promise<number> {
 
 export async function requirementsOut(ctx: Ctx, reqs: Doc[]): Promise<Doc[]> {
   const users = await loadUsers(reqs.map((r) => r.user_id));
-  const books = await load('books', reqs.map((r) => r.book_id));
-  const authors = await load('authors', [...books.values()].map((b) => b.author_ids?.[0]));
+  const books = await load(
+    'books',
+    reqs.map((r) => r.book_id)
+  );
+  const authors = await load(
+    'authors',
+    [...books.values()].map((b) => b.author_ids?.[0])
+  );
   return Promise.all(
     reqs.map(async (r) => {
       const book = r.book_id ? books.get(r.book_id) : null;
@@ -329,7 +354,8 @@ export async function requirementsOut(ctx: Ctx, reqs: Doc[]): Promise<Doc[]> {
         created_at: iso(r.created_at),
         updated_at: iso(r.updated_at),
       };
-      if (typeof r.distance_km === 'number') out.distance_km = Math.round(r.distance_km * 100) / 100;
+      if (typeof r.distance_km === 'number')
+        out.distance_km = Math.round(r.distance_km * 100) / 100;
       return out;
     })
   );
@@ -338,7 +364,10 @@ export async function requirementsOut(ctx: Ctx, reqs: Doc[]): Promise<Doc[]> {
 // ── Notifications, reviews, reports ───────────────────────
 
 export async function notificationsOut(ctx: Ctx, items: Doc[]): Promise<Doc[]> {
-  const listings = await load('listings', items.map((n) => n.related_listing_id));
+  const listings = await load(
+    'listings',
+    items.map((n) => n.related_listing_id)
+  );
   const listingJson = byIdJson(await listingsOut(ctx, [...listings.values()]));
   const users = await loadUsers(items.map((n) => n.action_trigger_user_id));
   return items.map((n) => ({
@@ -348,6 +377,7 @@ export async function notificationsOut(ctx: Ctx, items: Doc[]): Promise<Doc[]> {
     body: n.body,
     related_listing: listingJson.get(n.related_listing_id) ?? null,
     action_trigger_user: sellerOut(ctx, users.get(n.action_trigger_user_id)),
+    data: n.data ?? {},
     is_read: !!n.is_read,
     created_at: iso(n.created_at),
   }));
@@ -384,8 +414,14 @@ export async function bookReviewsOut(reviews: Doc[]): Promise<Doc[]> {
 }
 
 export async function reportsOut(ctx: Ctx, reports: Doc[]): Promise<Doc[]> {
-  const listings = await load('listings', reports.map((r) => r.reported_listing_id));
-  const books = await load('books', [...listings.values()].map((l) => l.book_id));
+  const listings = await load(
+    'listings',
+    reports.map((r) => r.reported_listing_id)
+  );
+  const books = await load(
+    'books',
+    [...listings.values()].map((l) => l.book_id)
+  );
   const users = await loadUsers([
     ...reports.flatMap((r) => [r.reporter_id, r.reported_user_id]),
     ...[...listings.values()].map((l) => l.seller_id),
@@ -401,7 +437,9 @@ export async function reportsOut(ctx: Ctx, reports: Doc[]): Promise<Doc[]> {
       reported_listing: listing
         ? {
             id: listing._id,
-            book: book ? { id: book._id, title: book.title, cover_url: book.cover_url ?? '' } : null,
+            book: book
+              ? { id: book._id, title: book.title, cover_url: book.cover_url ?? '' }
+              : null,
             seller: userBrief(ctx, users.get(listing.seller_id)),
             price: money(listing.price),
             status: listing.status,

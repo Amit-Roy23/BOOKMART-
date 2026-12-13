@@ -1,6 +1,11 @@
 import { randomUUID } from 'crypto';
 import { col, icontains, nextId, type Doc } from '../db';
-import { addGenresToBook, findOrCreateManualBook, genreIdsFor, importFromOpenLibrary } from '../books';
+import {
+  addGenresToBook,
+  findOrCreateManualBook,
+  genreIdsFor,
+  importFromOpenLibrary,
+} from '../books';
 import {
   badRequest,
   bool,
@@ -57,13 +62,20 @@ function point(lat: number | null | undefined, lng: number | null | undefined) {
 function readLatLng(fields: Doc) {
   const lat = num(fields.latitude, 'latitude');
   const lng = num(fields.longitude, 'longitude');
-  if (lat !== undefined && (lat < -90 || lat > 90)) throw badRequest({ latitude: 'Latitude must be between -90 and 90.' });
-  if (lng !== undefined && (lng < -180 || lng > 180)) throw badRequest({ longitude: 'Longitude must be between -180 and 180.' });
+  if (lat !== undefined && (lat < -90 || lat > 90))
+    throw badRequest({ latitude: 'Latitude must be between -90 and 90.' });
+  if (lng !== undefined && (lng < -180 || lng > 180))
+    throw badRequest({ longitude: 'Longitude must be between -180 and 180.' });
   return { lat, lng };
 }
 
 function genreInput(fields: Doc): string[] {
-  return [...list(fields.genre), ...list(fields.genres), ...list(fields.category), ...list(fields.categories)];
+  return [
+    ...list(fields.genre),
+    ...list(fields.genres),
+    ...list(fields.category),
+    ...list(fields.categories),
+  ];
 }
 
 /** Resolves the catalog book from book_id / openlibrary_key / title+author. */
@@ -80,7 +92,8 @@ async function resolveBook(fields: Doc): Promise<Doc | null> {
   } else if (olKey) {
     book = (await importFromOpenLibrary(olKey, genres)).book;
   } else if (title || author) {
-    if (!title || !author) throw badRequest("To use a manual book you must provide both 'title' and 'author'.");
+    if (!title || !author)
+      throw badRequest("To use a manual book you must provide both 'title' and 'author'.");
     book = await findOrCreateManualBook(title, author);
   }
   if (book && genres.length) await addGenresToBook(book, await genreIdsFor(genres));
@@ -103,7 +116,9 @@ async function saveListingImages(body: Body, existing: Doc[] = []): Promise<Doc[
 
 /** Tells people whose open "wanted" request matches a new listing. */
 async function notifyMatchingRequirements(listing: Doc, book: Doc) {
-  const reqs = await (await col('requirements'))
+  const reqs = await (
+    await col('requirements')
+  )
     .find({
       status: 'ACTIVE',
       user_id: { $ne: listing.seller_id },
@@ -152,18 +167,28 @@ async function listingFilter(ctx: Ctx): Promise<Doc> {
   const search = trimmed(q.get('search'));
   if (search) {
     const rx = icontains(search);
-    const authorIds = (await (await col('authors')).find({ name: rx }).project({ _id: 1 }).toArray()).map((a) => a._id);
+    const authorIds = (
+      await (await col('authors')).find({ name: rx }).project({ _id: 1 }).toArray()
+    ).map((a) => a._id);
     bookConditions.push({ $or: [{ title: rx }, { author_ids: { $in: authorIds } }] });
   }
   if (bookConditions.length) {
     const ids = await (await col('books')).distinct('_id', { $and: bookConditions });
-    filter.book_id = bookId !== undefined ? (ids.includes(bookId as never) ? bookId : -1) : { $in: ids };
+    filter.book_id =
+      bookId !== undefined ? (ids.includes(bookId as never) ? bookId : -1) : { $in: ids };
   }
 
   const collegeId = int(q.get('college') ?? undefined, 'college');
   if (collegeId !== undefined) {
-    const sellerIds = await (await col('users')).distinct('_id', { 'profile.college_id': collegeId });
-    filter.seller_id = sellerId !== undefined ? (sellerIds.includes(sellerId as never) ? sellerId : -1) : { $in: sellerIds };
+    const sellerIds = await (
+      await col('users')
+    ).distinct('_id', { 'profile.college_id': collegeId });
+    filter.seller_id =
+      sellerId !== undefined
+        ? sellerIds.includes(sellerId as never)
+          ? sellerId
+          : -1
+        : { $in: sellerIds };
   }
   const minPrice = num(q.get('min_price') ?? undefined, 'min_price');
   const maxPrice = num(q.get('max_price') ?? undefined, 'max_price');
@@ -187,7 +212,12 @@ async function listListings(ctx: Ctx) {
   const filter = await listingFilter(ctx);
   const { page, size, skip } = pageParams(ctx);
   const [items, count] = await Promise.all([
-    listings.find(filter).sort(listingSort(ctx.query.get('ordering'))).skip(skip).limit(size).toArray(),
+    listings
+      .find(filter)
+      .sort(listingSort(ctx.query.get('ordering')))
+      .skip(skip)
+      .limit(size)
+      .toArray(),
     listings.countDocuments(filter),
   ]);
   return json(paginated(ctx, await listingsOut(ctx, items), count, page, size));
@@ -206,8 +236,14 @@ async function createListing(ctx: Ctx) {
   if (missing.length) {
     throw badRequest(Object.fromEntries(missing.map((f) => [f, 'No file was submitted.'])));
   }
-  if (!trimmed(fields.book_id) && !trimmed(fields.openlibrary_key) && (!trimmed(fields.title) || !trimmed(fields.author))) {
-    throw badRequest("To manually create/associate a book listing, you must provide both 'title' and 'author'.");
+  if (
+    !trimmed(fields.book_id) &&
+    !trimmed(fields.openlibrary_key) &&
+    (!trimmed(fields.title) || !trimmed(fields.author))
+  ) {
+    throw badRequest(
+      "To manually create/associate a book listing, you must provide both 'title' and 'author'."
+    );
   }
   const { lat, lng } = readLatLng(fields);
   const book = await resolveBook(fields);
@@ -215,7 +251,9 @@ async function createListing(ctx: Ctx) {
 
   const phone = trimmed(fields.phone_number).replace(/[\s-]/g, '');
   if (phone && !user.profile?.phone_number) {
-    await (await col('users')).updateOne({ _id: user._id }, { $set: { 'profile.phone_number': phone } });
+    await (
+      await col('users')
+    ).updateOne({ _id: user._id }, { $set: { 'profile.phone_number': phone } });
   }
 
   const now = new Date();
@@ -257,10 +295,13 @@ async function retrieveListing(ctx: Ctx) {
 async function updateListing(ctx: Ctx) {
   const user = await ctx.user();
   const listing = await getListing(Number(ctx.params.id));
-  if (listing.seller_id !== user._id) throw forbidden('You do not have permission to edit this listing.');
+  if (listing.seller_id !== user._id)
+    throw forbidden('You do not have permission to edit this listing.');
   const body = await ctx.body();
   // Blank form values mean "unchanged" (the app sends every field).
-  const fields = Object.fromEntries(Object.entries(body.fields).filter(([, v]) => v !== '' && v !== null));
+  const fields = Object.fromEntries(
+    Object.entries(body.fields).filter(([, v]) => v !== '' && v !== null)
+  );
   const set: Doc = { updated_at: new Date() };
 
   if (['book_id', 'openlibrary_key', 'title', 'author'].some((k) => k in fields)) {
@@ -291,7 +332,10 @@ async function updateListing(ctx: Ctx) {
   if (removed.length) {
     const own = new Set(images.map((img) => img.id));
     const invalid = removed.filter((id) => !own.has(id));
-    if (invalid.length) throw badRequest({ removed_image_ids: `Image IDs [${invalid.join(', ')}] do not belong to this listing.` });
+    if (invalid.length)
+      throw badRequest({
+        removed_image_ids: `Image IDs [${invalid.join(', ')}] do not belong to this listing.`,
+      });
     for (const img of images.filter((i) => removed.includes(i.id))) await deleteImage(img.path);
     images = images.filter((img) => !removed.includes(img.id));
   }
@@ -327,11 +371,14 @@ async function updateListing(ctx: Ctx) {
 async function deleteListing(ctx: Ctx) {
   const user = await ctx.user();
   const listing = await getListing(Number(ctx.params.id));
-  if (listing.seller_id !== user._id) throw forbidden('You do not have permission to delete this listing.');
+  if (listing.seller_id !== user._id)
+    throw forbidden('You do not have permission to delete this listing.');
   for (const img of listing.images ?? []) await deleteImage(img.path);
   await (await col('listings')).deleteOne({ _id: listing._id });
   await (await col('wishlist')).deleteMany({ listing_id: listing._id });
-  await (await col('notifications')).updateMany({ related_listing_id: listing._id }, { $set: { related_listing_id: null } });
+  await (
+    await col('notifications')
+  ).updateMany({ related_listing_id: listing._id }, { $set: { related_listing_id: null } });
   return json(null, 204);
 }
 
@@ -360,7 +407,8 @@ async function nearbyListings(ctx: Ctx) {
     created_at: { created_at: 1 },
     '-created_at': { created_at: -1 },
   };
-  if (!sorts[ordering]) throw badRequest(`Invalid 'ordering'. Must be one of: ${Object.keys(sorts).join(', ')}.`);
+  if (!sorts[ordering])
+    throw badRequest(`Invalid 'ordering'. Must be one of: ${Object.keys(sorts).join(', ')}.`);
 
   const match: Doc = { status: 'AVAILABLE' };
   if (condition) match.condition = condition;
@@ -380,10 +428,13 @@ async function nearbyListings(ctx: Ctx) {
   const search = trimmed(q.get('search'));
   if (search) {
     const rx = icontains(search);
-    const authorIds = (await (await col('authors')).find({ name: rx }).project({ _id: 1 }).toArray()).map((a) => a._id);
+    const authorIds = (
+      await (await col('authors')).find({ name: rx }).project({ _id: 1 }).toArray()
+    ).map((a) => a._id);
     bookConditions.push({ $or: [{ title: rx }, { author_ids: { $in: authorIds } }] });
   }
-  if (bookConditions.length) match.book_id = { $in: await (await col('books')).distinct('_id', { $and: bookConditions }) };
+  if (bookConditions.length)
+    match.book_id = { $in: await (await col('books')).distinct('_id', { $and: bookConditions }) };
 
   const geoNear = {
     $geoNear: {
@@ -422,12 +473,19 @@ const planOut = (p: Doc) => ({
 });
 
 async function listBoostPlans() {
-  const plans = await (await col('boost_plans')).find({ is_active: { $ne: false } }).sort({ price: 1 }).toArray();
+  const plans = await (
+    await col('boost_plans')
+  )
+    .find({ is_active: { $ne: false } })
+    .sort({ price: 1 })
+    .toArray();
   return json(plans.map(planOut));
 }
 
 async function boostPlanDetail(ctx: Ctx) {
-  const plan = await (await col('boost_plans')).findOne({ _id: Number(ctx.params.id) as never, is_active: { $ne: false } });
+  const plan = await (
+    await col('boost_plans')
+  ).findOne({ _id: Number(ctx.params.id) as never, is_active: { $ne: false } });
   if (!plan) throw notFound();
   return json(planOut(plan));
 }
@@ -435,13 +493,16 @@ async function boostPlanDetail(ctx: Ctx) {
 async function boostInitiate(ctx: Ctx) {
   const user = await ctx.user();
   const listing = await getListing(Number(ctx.params.id));
-  if (listing.seller_id !== user._id) throw forbidden('You do not have permission to boost this listing.');
+  if (listing.seller_id !== user._id)
+    throw forbidden('You do not have permission to boost this listing.');
   if (listing.status !== 'AVAILABLE') throw badRequest('Only available listings can be boosted.');
   if (isBoosted(listing)) throw badRequest('This listing is currently already boosted.');
   const { fields } = await ctx.body();
   const planId = int(fields.plan_id, 'plan_id');
   if (planId === undefined) throw badRequest({ plan_id: 'This field is required.' });
-  const plan = await (await col('boost_plans')).findOne({ _id: planId as never, is_active: { $ne: false } });
+  const plan = await (
+    await col('boost_plans')
+  ).findOne({ _id: planId as never, is_active: { $ne: false } });
   if (!plan) throw badRequest('Invalid or inactive boost plan selected.');
 
   const gatewayId = `dummy_txn_${randomUUID().replace(/-/g, '').slice(0, 12)}`;
@@ -484,7 +545,8 @@ async function boostConfirm(ctx: Ctx) {
   const orders = await col('boost_orders');
   const order = await orders.findOne({ _id: Number(ctx.params.id) as never });
   if (!order) throw notFound();
-  if (order.user_id !== user._id) throw forbidden('You do not have permission to confirm this order.');
+  if (order.user_id !== user._id)
+    throw forbidden('You do not have permission to confirm this order.');
   const listing = await getListing(order.listing_id);
   if (order.status === 'SUCCESS') {
     return json({
@@ -504,9 +566,18 @@ async function boostConfirm(ctx: Ctx) {
   const expires = new Date(Date.now() + (plan?.duration_days ?? 7) * 86_400_000);
   await orders.updateOne(
     { _id: order._id },
-    { $set: { status: 'SUCCESS', paid_at: new Date(), gateway_transaction_id: trimmed(fields.gateway_transaction_id) || order.gateway_transaction_id } }
+    {
+      $set: {
+        status: 'SUCCESS',
+        paid_at: new Date(),
+        gateway_transaction_id:
+          trimmed(fields.gateway_transaction_id) || order.gateway_transaction_id,
+      },
+    }
   );
-  await (await col('listings')).updateOne({ _id: listing._id }, { $set: { is_boosted: true, boost_expires_at: expires } });
+  await (
+    await col('listings')
+  ).updateOne({ _id: listing._id }, { $set: { is_boosted: true, boost_expires_at: expires } });
   return json({
     detail: 'Boost payment confirmed and listing activated successfully.',
     listing_id: listing._id,
@@ -525,12 +596,16 @@ async function listWishlist(ctx: Ctx) {
     wishlist.find({ user_id: user._id }).sort({ created_at: -1 }).skip(skip).limit(size).toArray(),
     wishlist.countDocuments({ user_id: user._id }),
   ]);
-  const listings = await (await col('listings')).find({ _id: { $in: rows.map((r) => r.listing_id) } } as never).toArray();
+  const listings = await (await col('listings'))
+    .find({ _id: { $in: rows.map((r) => r.listing_id) } } as never)
+    .toArray();
   const out = new Map((await listingsOut(ctx, listings)).map((l) => [l.id, l]));
   return json(
     paginated(
       ctx,
-      rows.filter((r) => out.has(r.listing_id)).map((r) => ({ id: r._id, listing: out.get(r.listing_id), created_at: r.created_at })),
+      rows
+        .filter((r) => out.has(r.listing_id))
+        .map((r) => ({ id: r._id, listing: out.get(r.listing_id), created_at: r.created_at })),
       count,
       page,
       size
@@ -549,9 +624,16 @@ async function addWishlist(ctx: Ctx) {
   if (await wishlist.findOne({ user_id: user._id, listing_id: listingId })) {
     throw badRequest('This book listing is already in your wishlist.');
   }
-  const row = { _id: await nextId('wishlist'), user_id: user._id, listing_id: listingId, created_at: new Date() };
+  const row = {
+    _id: await nextId('wishlist'),
+    user_id: user._id,
+    listing_id: listingId,
+    created_at: new Date(),
+  };
   await wishlist.insertOne(row as never);
-  await (await col('listings')).updateOne({ _id: listingId as never }, { $inc: { favorite_count: 1 } });
+  await (
+    await col('listings')
+  ).updateOne({ _id: listingId as never }, { $inc: { favorite_count: 1 } });
   const book = await (await col('books')).findOne({ _id: listing.book_id });
   await notify({
     userId: listing.seller_id,
@@ -571,11 +653,20 @@ async function wishlistEntry(ctx: Ctx) {
   if (!row) throw notFound();
   if (ctx.method === 'DELETE') {
     await wishlist.deleteOne({ _id: row._id });
-    await (await col('listings')).updateOne({ _id: row.listing_id, favorite_count: { $gt: 0 } }, { $inc: { favorite_count: -1 } });
+    await (
+      await col('listings')
+    ).updateOne(
+      { _id: row.listing_id, favorite_count: { $gt: 0 } },
+      { $inc: { favorite_count: -1 } }
+    );
     return json(null, 204);
   }
   const listing = await (await col('listings')).findOne({ _id: row.listing_id });
-  return json({ id: row._id, listing: listing ? await listingOut(ctx, listing) : null, created_at: row.created_at });
+  return json({
+    id: row._id,
+    listing: listing ? await listingOut(ctx, listing) : null,
+    created_at: row.created_at,
+  });
 }
 
 // ── Notifications ──────────────────────────────────────────
@@ -585,7 +676,12 @@ async function listNotifications(ctx: Ctx) {
   const notifications = await col('notifications');
   const { page, size, skip } = pageParams(ctx);
   const [items, count] = await Promise.all([
-    notifications.find({ user_id: user._id }).sort({ created_at: -1 }).skip(skip).limit(size).toArray(),
+    notifications
+      .find({ user_id: user._id })
+      .sort({ created_at: -1 })
+      .skip(skip)
+      .limit(size)
+      .toArray(),
     notifications.countDocuments({ user_id: user._id }),
   ]);
   return json(paginated(ctx, await notificationsOut(ctx, items), count, page, size));
@@ -594,7 +690,10 @@ async function listNotifications(ctx: Ctx) {
 async function updateNotification(ctx: Ctx) {
   const user = await ctx.user();
   const notifications = await col('notifications');
-  const item = await notifications.findOne({ _id: Number(ctx.params.id) as never, user_id: user._id });
+  const item = await notifications.findOne({
+    _id: Number(ctx.params.id) as never,
+    user_id: user._id,
+  });
   if (!item) throw notFound();
   const { fields } = await ctx.body();
   const isRead = bool(fields.is_read);
@@ -607,7 +706,9 @@ async function updateNotification(ctx: Ctx) {
 
 async function readAllNotifications(ctx: Ctx) {
   const user = await ctx.user();
-  await (await col('notifications')).updateMany({ user_id: user._id, is_read: false }, { $set: { is_read: true } });
+  await (
+    await col('notifications')
+  ).updateMany({ user_id: user._id, is_read: false }, { $set: { is_read: true } });
   return json({ detail: 'All notifications marked as read.' });
 }
 
@@ -653,7 +754,10 @@ async function createContact(ctx: Ctx) {
   if (listingId !== undefined) listing = await listings.findOne({ _id: listingId as never });
   if (!listing) {
     const bookIds = await (await col('books')).distinct('_id', { title: icontains(title) });
-    listing = await listings.findOne({ book_id: { $in: bookIds }, status: { $ne: 'SOLD' }, seller_id: { $ne: user._id } }, { sort: { created_at: -1 } });
+    listing = await listings.findOne(
+      { book_id: { $in: bookIds }, status: { $ne: 'SOLD' }, seller_id: { $ne: user._id } },
+      { sort: { created_at: -1 } }
+    );
   }
 
   const doc = {
@@ -704,4 +808,3 @@ export const marketplaceRoutes: Route[] = [
   ['GET', '/marketplace/contacts', listContacts],
   ['POST', '/marketplace/contacts', createContact],
 ];
-

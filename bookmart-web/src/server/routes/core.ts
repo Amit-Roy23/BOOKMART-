@@ -1,5 +1,17 @@
 import { col, icontains, nextId, type Doc } from '../db';
-import { badRequest, forbidden, int, json, notFound, num, pageParams, paginated, str, trimmed, type Ctx } from '../http';
+import {
+  badRequest,
+  forbidden,
+  int,
+  json,
+  notFound,
+  num,
+  pageParams,
+  paginated,
+  str,
+  trimmed,
+  type Ctx,
+} from '../http';
 import { deleteImage, saveImage } from '../media';
 import { collegeOut, profileOut, publicProfileOut } from '../serialize';
 import type { Route } from '../router';
@@ -98,7 +110,8 @@ async function updateProfile(ctx: Ctx, user: Doc) {
   }
   if ('phone_number' in fields) {
     const phone = trimmed(fields.phone_number).replace(/[\s-]/g, '');
-    if (phone && !PHONE_RE.test(phone)) throw badRequest({ phone_number: 'Enter a valid phone number.' });
+    if (phone && !PHONE_RE.test(phone))
+      throw badRequest({ phone_number: 'Enter a valid phone number.' });
     set['profile.phone_number'] = phone || null;
   }
   if ('date_of_birth' in fields) {
@@ -108,25 +121,30 @@ async function updateProfile(ctx: Ctx, user: Doc) {
       if (!/^\d{4}-\d{2}-\d{2}$/.test(dob) || Number.isNaN(parsed.getTime())) {
         throw badRequest({ date_of_birth: 'Date has wrong format. Use YYYY-MM-DD.' });
       }
-      if (parsed > new Date()) throw badRequest({ date_of_birth: 'Date of birth cannot be in the future.' });
+      if (parsed > new Date())
+        throw badRequest({ date_of_birth: 'Date of birth cannot be in the future.' });
     }
     set['profile.date_of_birth'] = dob || null;
   }
   if ('bio' in fields) {
     const bio = trimmed(fields.bio);
-    if (bio.length > 500) throw badRequest({ bio: 'Ensure this field has no more than 500 characters.' });
+    if (bio.length > 500)
+      throw badRequest({ bio: 'Ensure this field has no more than 500 characters.' });
     set['profile.bio'] = bio;
   }
-  if ('city_location' in fields) set['profile.city_location'] = trimmed(fields.city_location) || null;
+  if ('city_location' in fields)
+    set['profile.city_location'] = trimmed(fields.city_location) || null;
   for (const field of ['latitude', 'longitude'] as const) {
     if (field in fields) set[`profile.${field}`] = num(fields[field], field) ?? null;
   }
-  const collegeField = 'college_id' in fields ? 'college_id' : 'college' in fields ? 'college' : null;
+  const collegeField =
+    'college_id' in fields ? 'college_id' : 'college' in fields ? 'college' : null;
   if (collegeField) {
     const collegeId = int(fields[collegeField], collegeField);
     if (collegeId !== undefined) {
       const exists = await (await col('colleges')).findOne({ _id: collegeId as never });
-      if (!exists) throw badRequest({ [collegeField]: `Invalid pk "${collegeId}" - object does not exist.` });
+      if (!exists)
+        throw badRequest({ [collegeField]: `Invalid pk "${collegeId}" - object does not exist.` });
     }
     set['profile.college_id'] = collegeId ?? null;
   }
@@ -157,7 +175,9 @@ async function profileById(ctx: Ctx) {
   if (ctx.method === 'GET') {
     const user = await findUser(id);
     if (!user) throw notFound('No Profile matches the given query.');
-    return json(user._id === me._id ? await profileOut(ctx, user) : await publicProfileOut(ctx, user));
+    return json(
+      user._id === me._id ? await profileOut(ctx, user) : await publicProfileOut(ctx, user)
+    );
   }
   if (id !== me._id) throw forbidden('You can only edit your own profile.');
   return json(await profileOut(ctx, await updateProfile(ctx, me)));
@@ -167,7 +187,9 @@ async function profileByUser(ctx: Ctx) {
   const me = await ctx.user();
   const user = await findUser(Number(ctx.params.userId));
   if (!user) throw notFound('No Profile matches the given query.');
-  return json(user._id === me._id ? await profileOut(ctx, user) : await publicProfileOut(ctx, user));
+  return json(
+    user._id === me._id ? await profileOut(ctx, user) : await publicProfileOut(ctx, user)
+  );
 }
 
 async function onboarding(ctx: Ctx) {
@@ -176,11 +198,17 @@ async function onboarding(ctx: Ctx) {
   const pick = (value: unknown, allowed: string[], field: string) => {
     const raw = trimmed(value).toUpperCase();
     const v = LEGACY_ALIASES[raw] ?? raw;
-    if (!allowed.includes(v)) throw badRequest({ [field]: `"${trimmed(value)}" is not a valid choice.` });
+    if (!allowed.includes(v))
+      throw badRequest({ [field]: `"${trimmed(value)}" is not a valid choice.` });
     return v;
   };
   const set: Doc = { updated_at: new Date() };
-  if ('user_role' in fields) set['profile.personalization_fields.user_role'] = pick(fields.user_role, USER_ROLES, 'user_role');
+  if ('user_role' in fields)
+    set['profile.personalization_fields.user_role'] = pick(
+      fields.user_role,
+      USER_ROLES,
+      'user_role'
+    );
   if ('book_preferences' in fields) {
     set['profile.personalization_fields.book_preferences'] = pick(
       fields.book_preferences,
@@ -190,7 +218,10 @@ async function onboarding(ctx: Ctx) {
   }
   if ('college_id' in fields) {
     const collegeId = int(fields.college_id, 'college_id');
-    if (collegeId !== undefined && !(await (await col('colleges')).findOne({ _id: collegeId as never }))) {
+    if (
+      collegeId !== undefined &&
+      !(await (await col('colleges')).findOne({ _id: collegeId as never }))
+    ) {
       throw badRequest({ college_id: `Invalid pk "${collegeId}" - object does not exist.` });
     }
     set['profile.college_id'] = collegeId ?? null;

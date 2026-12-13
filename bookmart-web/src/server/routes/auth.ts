@@ -50,7 +50,10 @@ export async function createUser(data: {
 }
 
 async function loginResponse(ctx: Ctx, user: Doc) {
-  return { user: authUserOut(ctx, user, await profileOut(ctx, user)), tokens: await issueTokens(user._id) };
+  return {
+    user: authUserOut(ctx, user, await profileOut(ctx, user)),
+    tokens: await issueTokens(user._id),
+  };
 }
 
 async function register(ctx: Ctx) {
@@ -71,7 +74,13 @@ async function register(ctx: Ctx) {
     }
     await users.updateOne(
       { _id: existing._id },
-      { $set: { full_name: fullName, password_hash: await hashPassword(password), updated_at: new Date() } }
+      {
+        $set: {
+          full_name: fullName,
+          password_hash: await hashPassword(password),
+          updated_at: new Date(),
+        },
+      }
     );
     user = { ...existing, full_name: fullName };
   } else {
@@ -91,7 +100,11 @@ async function register(ctx: Ctx) {
       user.email_verified = true;
     }
     return json(
-      { detail: 'Account created.', verification_required: false, ...(await loginResponse(ctx, user)) },
+      {
+        detail: 'Account created.',
+        verification_required: false,
+        ...(await loginResponse(ctx, user)),
+      },
       201
     );
   }
@@ -166,10 +179,9 @@ async function verifyRegisterOtp(ctx: Ctx) {
   if (!(await consumeOtp(user._id, 'ACTIVATION', otp))) {
     throw badRequest('Invalid or expired OTP token.');
   }
-  await (await col('users')).updateOne(
-    { _id: user._id },
-    { $set: { email_verified: true, is_active: true } }
-  );
+  await (
+    await col('users')
+  ).updateOne({ _id: user._id }, { $set: { email_verified: true, is_active: true } });
   return json({ detail: 'Email verified successfully.', tokens: await issueTokens(user._id) });
 }
 
@@ -185,7 +197,9 @@ async function verifyResetOtp(ctx: Ctx) {
   if (!(await consumeOtp(user._id, 'PASSWORD_RESET', otp))) {
     throw badRequest('Invalid or expired OTP token.');
   }
-  await (await col('users')).updateOne(
+  await (
+    await col('users')
+  ).updateOne(
     { _id: user._id },
     {
       $set: {
@@ -196,7 +210,10 @@ async function verifyResetOtp(ctx: Ctx) {
       },
     }
   );
-  return json({ detail: 'Password has been reset successfully.', tokens: await issueTokens(user._id) });
+  return json({
+    detail: 'Password has been reset successfully.',
+    tokens: await issueTokens(user._id),
+  });
 }
 
 async function resendOtp(ctx: Ctx) {
@@ -229,11 +246,13 @@ async function fetchJson(url: string): Promise<Doc> {
 }
 
 async function verifyGoogle(token: string): Promise<SocialIdentity> {
-  if (!env.googleClientIds.length) throw badRequest('Google sign-in is not configured on the server.');
+  if (!env.googleClientIds.length)
+    throw badRequest('Google sign-in is not configured on the server.');
   const info = await fetchJson(
     `https://oauth2.googleapis.com/tokeninfo?id_token=${encodeURIComponent(token)}`
   );
-  if (!env.googleClientIds.includes(info.aud)) throw badRequest('This Google token was not issued for Bookmart.');
+  if (!env.googleClientIds.includes(info.aud))
+    throw badRequest('This Google token was not issued for Bookmart.');
   if (!['accounts.google.com', 'https://accounts.google.com'].includes(info.iss)) {
     throw badRequest('Invalid Google token issuer.');
   }
@@ -327,7 +346,9 @@ async function registerDevice(ctx: Ctx) {
   const { fields } = await ctx.body();
   const token = trimmed(fields.expo_push_token);
   if (!token) throw badRequest({ expo_push_token: 'This field is required.' });
-  const res = await (await col('devices')).updateOne(
+  const res = await (
+    await col('devices')
+  ).updateOne(
     { _id: token as never },
     { $set: { user_id: user._id }, $setOnInsert: { created_at: new Date() } },
     { upsert: true }

@@ -67,6 +67,25 @@ export const env = {
   get facebookAppSecret() {
     return readEnv('FACEBOOK_APP_SECRET');
   },
+  /** Emails allowed to manage the B2C store (products, stock, order status, book requests). */
+  get storeAdminEmails(): string[] {
+    return readEnv('STORE_ADMIN_EMAILS')
+      .split(',')
+      .map((e) => e.trim().toLowerCase())
+      .filter(Boolean);
+  },
+  /**
+   * Demo order tracking: paid orders move Packed → Shipped → Out for delivery → Delivered by
+   * themselves over about an hour, so the flow can be seen without a warehouse. Set
+   * STORE_DEMO_TRACKING=false once real staff update orders through the admin API.
+   */
+  get storeDemoTracking(): boolean {
+    return !['0', 'false', 'no'].includes(readEnv('STORE_DEMO_TRACKING').toLowerCase());
+  },
+  /** Adds a few demo store products on first use when the store is empty (STORE_SEED_DEMO=false to skip). */
+  get storeSeedDemo(): boolean {
+    return !['0', 'false', 'no'].includes(readEnv('STORE_SEED_DEMO').toLowerCase());
+  },
   /** Lets the app's test social sign-in work without real provider tokens. Never in production. */
   get socialLoginDevBypass(): boolean {
     return (

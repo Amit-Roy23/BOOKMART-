@@ -7,6 +7,7 @@ import { bookRoutes } from './routes/books';
 import { coreRoutes } from './routes/core';
 import { marketplaceRoutes } from './routes/marketplace';
 import { socialRoutes } from './routes/social';
+import { storeRoutes } from './routes/store';
 
 export type Handler = (ctx: Ctx) => Promise<Response>;
 export type Route = [method: string, pattern: string, handler: Handler];
@@ -39,6 +40,7 @@ const ROUTES: CompiledRoute[] = [
   ...bookRoutes,
   ...marketplaceRoutes,
   ...socialRoutes,
+  ...storeRoutes,
   mediaRoute,
 ].map(compile);
 

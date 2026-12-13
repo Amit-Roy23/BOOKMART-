@@ -140,6 +140,11 @@ async function setupDatabase(db: Db): Promise<void> {
     db.collection('tags').createIndex({ slug: 1 }, { unique: true }),
     db.collection('otps').createIndex({ expires_at: 1 }, { expireAfterSeconds: 0 }),
     db.collection('revoked_tokens').createIndex({ expires_at: 1 }, { expireAfterSeconds: 0 }),
+    db.collection('store_products').createIndex({ book_id: 1 }, { unique: true }),
+    db.collection('store_products').createIndex({ is_active: 1, sold_count: -1 }),
+    db.collection('orders').createIndex({ user_id: 1, created_at: -1 }),
+    db.collection('orders').createIndex({ status: 1 }),
+    db.collection('book_requests').createIndex({ user_id: 1, status: 1 }),
   ]);
 
   // Seed the eight fixed categories and the boost plans the first time.
