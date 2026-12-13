@@ -1,3 +1,4 @@
+import { goToHome } from "@/utils/platformMode";
 import { loginUser } from "@/types/auth";
 import { FontAwesome, Ionicons } from "@expo/vector-icons";
 import AsyncStorage from "@react-native-async-storage/async-storage";
@@ -116,7 +117,7 @@ const LoginScreen: React.FC = () => {
       }
 
       await AsyncStorage.setItem("@bookmart:is_logged_in", "true");
-      router.replace("/(tabs)/home");
+      goToHome();
     },
     onError: (error: any) => {
       const message = error?.response?.data?.detail || "Invalid email or password";
@@ -167,7 +168,7 @@ const LoginScreen: React.FC = () => {
       }
 
       await AsyncStorage.setItem("@bookmart:is_logged_in", "true");
-      router.replace("/(tabs)/home");
+      goToHome();
     },
     onError: (error: any) => {
       const message = error?.response?.data?.detail || "Social authentication failed.";

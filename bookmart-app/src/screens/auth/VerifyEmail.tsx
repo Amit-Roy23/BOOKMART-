@@ -1,3 +1,4 @@
+import { goToHome } from "@/utils/platformMode";
 import { resendOtp, verifyRegisterOtp } from "@/types/auth";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { useNavigation, useRoute, router } from "expo-router";
@@ -144,7 +145,7 @@ const VerifyEmail = () => {
       }
 
       await AsyncStorage.setItem("@bookmart:is_logged_in", "true");
-      router.replace("/(tabs)/home");
+      goToHome();
     },
     onError: (error: any) => {
       const message = error?.response?.data?.detail || "Verification failed. Please check your OTP.";

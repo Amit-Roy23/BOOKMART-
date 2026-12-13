@@ -84,8 +84,14 @@ const AnimatedTabItem: React.FC<AnimatedTabItemProps> = memo(({ route, isFocused
     iconName = isFocused ? "add-circle" : "add-circle-outline";
   } else if (normalizedRouteName === "analytics") {
     iconName = isFocused ? "bar-chart" : "bar-chart-outline";
-  } else if (normalizedRouteName === "profile") {
+  } else if (normalizedRouteName === "profile" || normalizedRouteName === "account") {
     iconName = isFocused ? "person" : "person-outline";
+  } else if (normalizedRouteName === "shop") {
+    iconName = isFocused ? "storefront" : "storefront-outline";
+  } else if (normalizedRouteName === "cart") {
+    iconName = isFocused ? "cart" : "cart-outline";
+  } else if (normalizedRouteName === "orders") {
+    iconName = isFocused ? "receipt" : "receipt-outline";
   }
 
   const color = isFocused ? COLORS.primary : COLORS.textMuted;

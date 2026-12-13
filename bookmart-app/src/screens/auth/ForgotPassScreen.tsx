@@ -1,3 +1,4 @@
+import { goToHome } from "@/utils/platformMode";
 import { Ionicons } from "@expo/vector-icons";
 import { useNavigation, router } from "expo-router";
 import React, { useCallback, useState, useRef } from "react";
@@ -99,7 +100,7 @@ const ForgotPassScreen: React.FC = () => {
       }
 
       await AsyncStorage.setItem("@bookmart:is_logged_in", "true");
-      router.replace("/(tabs)/home");
+      goToHome();
     },
     onError: (error: any) => {
       const message =
