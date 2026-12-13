@@ -7,10 +7,16 @@ import {
   IoAddCircleOutline,
   IoBarChart,
   IoBarChartOutline,
+  IoCart,
+  IoCartOutline,
   IoHome,
   IoHomeOutline,
   IoPerson,
   IoPersonOutline,
+  IoReceipt,
+  IoReceiptOutline,
+  IoStorefront,
+  IoStorefrontOutline,
 } from 'react-icons/io5';
 import { cn } from '@/lib/utils';
 
@@ -29,15 +35,26 @@ export const TABS = [
 
 export const TAB_ROUTES: string[] = TABS.map((t) => t.href);
 
+// Bookmart Store tabs, same as bookmart-app/app/(store): shop, cart, orders, account.
+export const STORE_TABS = [
+  { href: '/store', label: 'Shop', icon: IoStorefrontOutline, activeIcon: IoStorefront },
+  { href: '/store/cart', label: 'Cart', icon: IoCartOutline, activeIcon: IoCart },
+  { href: '/store/orders', label: 'My orders', icon: IoReceiptOutline, activeIcon: IoReceipt },
+  { href: '/profile', label: 'Account', icon: IoPersonOutline, activeIcon: IoPerson },
+] as const;
+
+export const STORE_TAB_ROUTES: string[] = STORE_TABS.map((t) => t.href);
+
 /** Floating pill tab bar from the app (CustomTabBar). */
-export function TabBar() {
+export function TabBar({ store = false }: { store?: boolean }) {
   const pathname = usePathname();
+  const tabs = store ? STORE_TABS : TABS;
   return (
     <nav
       aria-label="Main"
       className="fixed inset-x-0 bottom-4 z-50 mx-auto flex h-[58px] w-[74%] max-w-[360px] items-center rounded-[29px] border border-[rgba(0,128,128,0.08)] bg-white px-1.5 shadow-float"
     >
-      {TABS.map(({ href, label, icon: Icon, activeIcon: ActiveIcon }) => {
+      {tabs.map(({ href, label, icon: Icon, activeIcon: ActiveIcon }) => {
         const active = pathname === href;
         return (
           <Link

@@ -23,6 +23,7 @@ import {
   IoLogOutOutline,
   IoNotificationsOutline,
   IoPersonOutline,
+  IoReceiptOutline,
   IoRocketOutline,
   IoShareSocialOutline,
   IoShieldCheckmark,
@@ -302,6 +303,14 @@ export default function ProfilePage() {
           </section>
           <section className="space-y-3">
             <h2 className="text-base font-bold text-ink">Account Settings</h2>
+            <MenuTile
+              href="/store/orders"
+              icon={IoReceiptOutline}
+              title="My Store Orders"
+              subtitle="Track, pay or cancel your Bookmart Store orders"
+              color="#008080"
+              bg="#00968814"
+            />
             <MenuTile
               href="/profile/edit"
               icon={IoPersonOutline}

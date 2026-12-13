@@ -202,7 +202,12 @@ export interface WishlistEntry {
   created_at: string;
 }
 
-export type NotificationType = 'PRICE_DROP' | 'BUYER_INTEREST' | 'NEW_LISTING';
+export type NotificationType =
+  | 'PRICE_DROP'
+  | 'BUYER_INTEREST'
+  | 'NEW_LISTING'
+  | 'ORDER_UPDATE'
+  | 'BOOK_AVAILABLE';
 
 export interface PlatformNotification {
   id: number;
@@ -211,6 +216,8 @@ export interface PlatformNotification {
   body: string;
   related_listing: Listing | null;
   action_trigger_user: Seller | null;
+  /** Store notifications: the order, product or book request they are about. */
+  data?: { order_id?: number; product_id?: number; request_id?: number } | null;
   is_read: boolean;
   created_at: string;
 }

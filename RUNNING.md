@@ -82,6 +82,47 @@ If you change an environment variable later, redeploy (Deployments → ⋯ → R
 
 See `bookmart-web/.env.example` for the full list.
 
+### Bookmart Store (B2C) settings
+
+| Name                  | Default | What it does |
+| --------------------- | ------- | ------------ |
+| `STORE_ADMIN_EMAILS`  | empty   | Comma-separated emails allowed to use the store admin API (add books, set stock, move orders forward, answer book requests). |
+| `STORE_DEMO_TRACKING` | `true`  | Paid orders move along by themselves (packed after 2 min, shipped 10, out for delivery 30, delivered 60). Set `false` when you ship for real. |
+| `STORE_SEED_DEMO`     | `true`  | Puts 16 demo books in the store the first time it runs. Set `false` to start with an empty store. |
+
+---
+
+## Marketplace and Bookmart Store
+
+The app and the website have two sides. Switch between them with the **Marketplace / Bookmart Store** switch at the top of each home screen; the last side you used opens next time.
+
+- **Marketplace (C2C)**: students buy and sell used books with each other (everything that was there before).
+- **Bookmart Store (B2C)**: Bookmart sells new books. Shop → cart → checkout (address + payment) → order result → my orders → order details → tracking. "Request a book" asks Bookmart to stock a book you can't find; you get a notification when it's in stock.
+
+Rules: free delivery above ₹499 (otherwise ₹40), up to 10 copies per book, cash on delivery up to ₹5,000, unpaid orders are cancelled after 30 minutes, and orders can be cancelled until they ship (paid orders are refunded).
+
+### Test payments
+
+Payments run in **test mode** (no real money). Use these to see each result:
+
+| Result  | UPI ID                | Card number           | Netbanking   |
+| ------- | --------------------- | --------------------- | ------------ |
+| Success | anything, e.g. `me@okaxis` | `4111 1111 1111 1111` | any bank     |
+| Failed  | `failure@bookmart`    | `4000 0000 0000 0002` | —            |
+| Pending (confirms in ~20 s) | `pending@bookmart` | `4000 0000 0000 0077` | "Other bank" |
+
+Cards need any future expiry (MM/YY) and any 3-digit CVV.
+
+### Managing the store (admin)
+
+Put your email in `STORE_ADMIN_EMAILS`, log in, and call the API with your token (`Authorization: Bearer <token>`):
+
+- `POST /api/v1/store/admin/products`: add a book, `{"title", "author", "price", "mrp", "stock"}` (optional `description`, `cover_url`, `format`, `pages`, `language`), or `{"book_id", ...}` for a book already in the catalogue.
+- `PATCH /api/v1/store/admin/products/<id>`: change `price`, `mrp`, `stock`, `is_active`.
+- `GET /api/v1/store/admin/orders`: all orders.
+- `PATCH /api/v1/store/admin/orders/<id>/status`: `{"status": "PACKED" | "SHIPPED" | "OUT_FOR_DELIVERY" | "DELIVERED", "courier", "tracking_number", "note"}`.
+- `PATCH /api/v1/store/admin/book-requests/<id>`: `{"status": "SOURCING" | "CLOSED", "admin_note"}`. Adding a matching book marks requests as available automatically.
+
 ---
 
 ## 4. Run the mobile app

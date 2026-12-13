@@ -35,7 +35,11 @@ export default function NotificationsPage() {
 
   const open = (n: PlatformNotification) => {
     if (!n.is_read) markRead.mutate(n.id);
-    if (n.related_listing) router.push(`/listings/${n.related_listing.id}`);
+    if (n.notification_type === 'ORDER_UPDATE' && n.data?.order_id)
+      router.push(`/store/orders/${n.data.order_id}`);
+    else if (n.notification_type === 'BOOK_AVAILABLE' && n.data?.product_id)
+      router.push(`/store/products/${n.data.product_id}`);
+    else if (n.related_listing) router.push(`/listings/${n.related_listing.id}`);
   };
 
   return (

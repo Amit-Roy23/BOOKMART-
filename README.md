@@ -1,6 +1,9 @@
 # Bookmart
 
-A marketplace for buying and selling used books, with a website and a mobile app.
+Bookmart has two sides, on a website and a mobile app:
+
+- **Marketplace (C2C)**: students buy and sell used books with each other.
+- **Bookmart Store (B2C)**: Bookmart sells new books, with cart, checkout, payment, order tracking and book requests.
 
 - **`bookmart-web/`**: Next.js website **plus the backend REST API** at `/api/v1` (MongoDB, JWT auth). Deploys to Vercel.
 - **`bookmart-app/`**: Expo / React Native mobile app using the same API.
@@ -27,6 +30,7 @@ A marketplace for buying and selling used books, with a website and a mobile app
 - Seller reviews and ratings, book reviews, reports
 - Listing boosts (demo payment flow)
 - Contact seller on WhatsApp with a purchase/sale ledger
+- **Bookmart Store**: new books, cart, addresses, checkout, UPI/card/netbanking/COD payments (test mode), order result, my orders, order details, cancel and refund, live tracking, request a book
 
 ## Code layout (backend)
 
@@ -34,7 +38,7 @@ A marketplace for buying and selling used books, with a website and a mobile app
 | ------------------------------------------ | ------------------------------------------- |
 | `bookmart-web/src/app/api/v1/[[...path]]/` | Single route handler for every API call     |
 | `bookmart-web/src/server/router.ts`        | Routing, CORS, error handling               |
-| `bookmart-web/src/server/routes/*.ts`      | auth, core (profile/colleges), books, marketplace, social |
+| `bookmart-web/src/server/routes/*.ts`      | auth, core (profile/colleges), books, marketplace, social, store |
 | `bookmart-web/src/server/db.ts`            | MongoDB connection, indexes, seed data      |
 | `bookmart-web/src/server/serialize.ts`     | JSON response shapes                        |
 
