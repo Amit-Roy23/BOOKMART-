@@ -224,120 +224,118 @@ export interface AuthorsSectionProps {
   onSeeAllPress?: () => void;
 }
 
-const AuthorsSection: React.FC<AuthorsSectionProps> = memo(
-  ({ authors, onAuthorPress, onSeeAllPress }) => {
-    if (!authors || authors.length === 0) {
-      return null;
-    }
-
-    const listRef = useRef<any>(null);
-    const scrollX = useSharedValue(0);
-    const N = authors.length;
-
-    // Replicate data for infinite loop
-    const loopedData = useMemo(() => {
-      const arr: Array<AuthorItem & { _key: string }> = [];
-      for (let c = 0; c < LOOP_COPIES; c++) {
-        for (let i = 0; i < N; i++) {
-          arr.push({ ...authors[i], _key: `${authors[i].id}-${c}` });
-        }
-      }
-      return arr;
-    }, [authors, N]);
-
-    const middleCopy = Math.floor(LOOP_COPIES / 2);
-    const middleStartIndex = middleCopy * N;
-
-    // Scroll to middle on mount
-    useEffect(() => {
-      if (N > 0 && listRef.current) {
-        const timer = setTimeout(() => {
-          listRef.current?.scrollToIndex({
-            index: middleStartIndex,
-            animated: false,
-          });
-        }, 80);
-        return () => clearTimeout(timer);
-      }
-    }, [middleStartIndex, N]);
-
-    const onScroll = useAnimatedScrollHandler({
-      onScroll: (event) => {
-        "worklet";
-        scrollX.value = event.contentOffset.x;
-      },
-    });
-
-    // Reset to middle copy on momentum end near boundaries
-    const handleMomentumScrollEnd = useCallback(
-      (e: any) => {
-        const x = e.nativeEvent.contentOffset.x;
-        const index = Math.round(x / SNAP_INTERVAL);
-        const originalIdx = ((index % N) + N) % N;
-        const newIndex = middleCopy * N + originalIdx;
-
-        if (index < N * 2 || index > loopedData.length - N * 2) {
-          listRef.current?.scrollToIndex({ index: newIndex, animated: false });
-          scrollX.value = newIndex * SNAP_INTERVAL;
-        }
-      },
-      [N, middleCopy, loopedData.length]
-    );
-
-    const renderItem = useCallback(
-      ({ item, index }: { item: AuthorItem & { _key: string }; index: number }) => (
-        <AuthorCard item={item} index={index} scrollX={scrollX} onPress={onAuthorPress} />
-      ),
-      [scrollX, onAuthorPress]
-    );
-
-    const keyExtractor = useCallback((item: any) => item._key, []);
-
-    const getItemLayout = useCallback(
-      (_: any, index: number) => ({
-        length: SNAP_INTERVAL,
-        offset: SNAP_INTERVAL * index,
-        index,
-      }),
-      []
-    );
-
-    return (
-      <LinearGradient colors={[COLORS.secondary, COLORS.background]} style={styles.section}>
-        {/* ── Header ── */}
-        <View style={styles.header}>
-          <Text style={styles.headerTitle}>Authors</Text>
-          <TouchableOpacity activeOpacity={0.7} onPress={onSeeAllPress}>
-            <Text style={styles.headerLink}>SEE ALL</Text>
-          </TouchableOpacity>
-        </View>
-
-        {/* ── Infinite loop carousel ── */}
-        <Animated.FlatList
-          ref={listRef}
-          horizontal
-          data={loopedData}
-          keyExtractor={keyExtractor}
-          renderItem={renderItem}
-          showsHorizontalScrollIndicator={false}
-          contentContainerStyle={styles.listContent}
-          getItemLayout={getItemLayout}
-          onScroll={onScroll}
-          onMomentumScrollEnd={handleMomentumScrollEnd}
-          scrollEventThrottle={16}
-          snapToInterval={SNAP_INTERVAL}
-          decelerationRate="fast"
-          bounces={false}
-          initialNumToRender={3}
-          maxToRenderPerBatch={2}
-          windowSize={5}
-          removeClippedSubviews={true}
-          updateCellsBatchingPeriod={40}
-        />
-      </LinearGradient>
-    );
+const AuthorsSection: React.FC<AuthorsSectionProps> = memo(({ authors, onAuthorPress, onSeeAllPress }) => {
+  if (!authors || authors.length === 0) {
+    return null;
   }
-);
+
+  const listRef = useRef<any>(null);
+  const scrollX = useSharedValue(0);
+  const N = authors.length;
+
+  // Replicate data for infinite loop
+  const loopedData = useMemo(() => {
+    const arr: Array<AuthorItem & { _key: string }> = [];
+    for (let c = 0; c < LOOP_COPIES; c++) {
+      for (let i = 0; i < N; i++) {
+        arr.push({ ...authors[i], _key: `${authors[i].id}-${c}` });
+      }
+    }
+    return arr;
+  }, [authors, N]);
+
+  const middleCopy = Math.floor(LOOP_COPIES / 2);
+  const middleStartIndex = middleCopy * N;
+
+  // Scroll to middle on mount
+  useEffect(() => {
+    if (N > 0 && listRef.current) {
+      const timer = setTimeout(() => {
+        listRef.current?.scrollToIndex({
+          index: middleStartIndex,
+          animated: false,
+        });
+      }, 80);
+      return () => clearTimeout(timer);
+    }
+  }, [middleStartIndex, N]);
+
+  const onScroll = useAnimatedScrollHandler({
+    onScroll: (event) => {
+      "worklet";
+      scrollX.value = event.contentOffset.x;
+    },
+  });
+
+  // Reset to middle copy on momentum end near boundaries
+  const handleMomentumScrollEnd = useCallback(
+    (e: any) => {
+      const x = e.nativeEvent.contentOffset.x;
+      const index = Math.round(x / SNAP_INTERVAL);
+      const originalIdx = ((index % N) + N) % N;
+      const newIndex = middleCopy * N + originalIdx;
+
+      if (index < N * 2 || index > loopedData.length - N * 2) {
+        listRef.current?.scrollToIndex({ index: newIndex, animated: false });
+        scrollX.value = newIndex * SNAP_INTERVAL;
+      }
+    },
+    [N, middleCopy, loopedData.length]
+  );
+
+  const renderItem = useCallback(
+    ({ item, index }: { item: AuthorItem & { _key: string }; index: number }) => (
+      <AuthorCard item={item} index={index} scrollX={scrollX} onPress={onAuthorPress} />
+    ),
+    [scrollX, onAuthorPress]
+  );
+
+  const keyExtractor = useCallback((item: any) => item._key, []);
+
+  const getItemLayout = useCallback(
+    (_: any, index: number) => ({
+      length: SNAP_INTERVAL,
+      offset: SNAP_INTERVAL * index,
+      index,
+    }),
+    []
+  );
+
+  return (
+    <LinearGradient colors={[COLORS.secondary, COLORS.background]} style={styles.section}>
+      {/* ── Header ── */}
+      <View style={styles.header}>
+        <Text style={styles.headerTitle}>Authors</Text>
+        <TouchableOpacity activeOpacity={0.7} onPress={onSeeAllPress}>
+          <Text style={styles.headerLink}>SEE ALL</Text>
+        </TouchableOpacity>
+      </View>
+
+      {/* ── Infinite loop carousel ── */}
+      <Animated.FlatList
+        ref={listRef}
+        horizontal
+        data={loopedData}
+        keyExtractor={keyExtractor}
+        renderItem={renderItem}
+        showsHorizontalScrollIndicator={false}
+        contentContainerStyle={styles.listContent}
+        getItemLayout={getItemLayout}
+        onScroll={onScroll}
+        onMomentumScrollEnd={handleMomentumScrollEnd}
+        scrollEventThrottle={16}
+        snapToInterval={SNAP_INTERVAL}
+        decelerationRate="fast"
+        bounces={false}
+        initialNumToRender={3}
+        maxToRenderPerBatch={2}
+        windowSize={5}
+        removeClippedSubviews={true}
+        updateCellsBatchingPeriod={40}
+      />
+    </LinearGradient>
+  );
+});
 
 export default AuthorsSection;
 

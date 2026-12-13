@@ -85,12 +85,7 @@ const MasonryBookCard = memo(({ book, navigation }: { book: any; navigation: any
       activeOpacity={0.9}
     >
       <View style={styles.cardInner}>
-        <Image
-          source={{ uri: book.imageUri }}
-          style={styles.bookCover}
-          contentFit="cover"
-          cachePolicy="memory-disk"
-        />
+        <Image source={{ uri: book.imageUri }} style={styles.bookCover} contentFit="cover" cachePolicy="memory-disk" />
         <Text style={styles.bookTitle} numberOfLines={1}>
           {book.title}
         </Text>
@@ -102,10 +97,7 @@ const MasonryBookCard = memo(({ book, navigation }: { book: any; navigation: any
           <Text style={styles.priceText}>₹{book.price}</Text>
 
           <View style={styles.heartContainer}>
-            <TouchableOpacity
-              onPress={toggleLike}
-              hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
-            >
+            <TouchableOpacity onPress={toggleLike} hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}>
               <Ionicons
                 name={isLiked ? "heart" : "heart-outline"}
                 size={rem(0.9375)}
@@ -154,9 +146,7 @@ const GenreMasonryLayout = memo(({ genreTitle }: GenreMasonryLayoutProps) => {
   });
 
   const genreBooks = useMemo(() => {
-    const rawList: any[] = Array.isArray(booksData)
-      ? booksData
-      : booksData?.results || [];
+    const rawList: any[] = Array.isArray(booksData) ? booksData : booksData?.results || [];
 
     if (rawList.length === 0) return [];
 
@@ -166,27 +156,22 @@ const GenreMasonryLayout = memo(({ genreTitle }: GenreMasonryLayoutProps) => {
       .map((item: any) => {
         const isListing = Boolean(item.book && item.price !== undefined);
         const bookObj = isListing ? item.book : item;
-        const activeListing = isListing
-          ? item
-          : item.ranked_listings?.[0] || item.listings?.[0];
+        const activeListing = isListing ? item : item.ranked_listings?.[0] || item.listings?.[0];
 
         const authors =
-          bookObj?.authors?.map((a: any) => (typeof a === "string" ? a : a.name)).join(", ") ||
-          "Unknown Author";
+          bookObj?.authors?.map((a: any) => (typeof a === "string" ? a : a.name)).join(", ") || "Unknown Author";
         const price = activeListing
           ? parseFloat(activeListing.price)
           : typeof item.price === "number"
-          ? item.price
-          : 250;
+            ? item.price
+            : 250;
         const imageUri =
           activeListing?.listing_images?.[0]?.image_url ||
           bookObj?.cover_url ||
           "https://images.unsplash.com/photo-1543002588-bfa74002ed7e?w=300&h=440&fit=crop";
 
         const rawGenres: any[] = bookObj?.genres || [];
-        const genresList: string[] = rawGenres.map((g: any) =>
-          typeof g === "string" ? g : g?.name || g?.slug || ""
-        );
+        const genresList: string[] = rawGenres.map((g: any) => (typeof g === "string" ? g : g?.name || g?.slug || ""));
 
         return {
           id: String(activeListing?.id || item.id),
@@ -219,9 +204,7 @@ const GenreMasonryLayout = memo(({ genreTitle }: GenreMasonryLayoutProps) => {
       });
   }, [booksData, genreTitle]);
 
-  const renderBookCard = ({ item }: { item: any }) => (
-    <MasonryBookCard book={item} navigation={navigation} />
-  );
+  const renderBookCard = ({ item }: { item: any }) => <MasonryBookCard book={item} navigation={navigation} />;
 
   const processedData = useMemo(() => {
     const listItems = [
@@ -281,7 +264,9 @@ const GenreMasonryLayout = memo(({ genreTitle }: GenreMasonryLayoutProps) => {
           refreshing={isLoading}
           ListEmptyComponent={
             <View style={{ flex: 1, justifyContent: "center", alignItems: "center", marginTop: 40 }}>
-              <Text style={{ fontFamily: FONTS.manrope.medium, color: COLORS.textMuted }}>No books found in this category.</Text>
+              <Text style={{ fontFamily: FONTS.manrope.medium, color: COLORS.textMuted }}>
+                No books found in this category.
+              </Text>
             </View>
           }
         />

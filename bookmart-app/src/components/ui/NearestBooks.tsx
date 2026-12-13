@@ -43,91 +43,89 @@ interface BookCardProps {
   wishlistId?: string | number;
 }
 
-const BookCard = memo(
-  ({ item, onPress, isLiked, wishlistId }: BookCardProps) => {
-    const queryClient = useQueryClient();
-    const [showBurst, setShowBurst] = useState(false);
+const BookCard = memo(({ item, onPress, isLiked, wishlistId }: BookCardProps) => {
+  const queryClient = useQueryClient();
+  const [showBurst, setShowBurst] = useState(false);
 
-    const handlePress = useCallback(() => {
+  const handlePress = useCallback(() => {
+    try {
+      Haptics.selectionAsync();
+    } catch {}
+    onPress?.(item);
+  }, [item, onPress]);
+
+  const toggleWishlistMutation = useMutation({
+    mutationFn: async () => {
+      if (isLiked && wishlistId) {
+        await api.delete(`/api/v1/marketplace/wishlist/${wishlistId}/`);
+      } else {
+        await api.post("/api/v1/marketplace/wishlist/", { listing: item.id });
+      }
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["wishlist"] });
+    },
+  });
+
+  const toggleLike = useCallback(() => {
+    if (!isLiked) {
+      try {
+        Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+      } catch {}
+      setShowBurst(true);
+      setTimeout(() => setShowBurst(false), 600);
+    } else {
       try {
         Haptics.selectionAsync();
       } catch {}
-      onPress?.(item);
-    }, [item, onPress]);
+    }
+    toggleWishlistMutation.mutate();
+  }, [isLiked, toggleWishlistMutation]);
 
-    const toggleWishlistMutation = useMutation({
-      mutationFn: async () => {
-        if (isLiked && wishlistId) {
-          await api.delete(`/api/v1/marketplace/wishlist/${wishlistId}/`);
-        } else {
-          await api.post("/api/v1/marketplace/wishlist/", { listing: item.id });
-        }
-      },
-      onSuccess: () => {
-        queryClient.invalidateQueries({ queryKey: ["wishlist"] });
-      },
-    });
+  return (
+    <TouchableOpacity activeOpacity={0.85} onPress={handlePress} style={styles.card}>
+      <View style={styles.coverContainer}>
+        <Image
+          source={{ uri: item.coverUri }}
+          style={styles.coverImg}
+          contentFit="cover"
+          recyclingKey={item.coverUri}
+          cachePolicy="memory-disk"
+        />
+        <View style={styles.distanceBadge}>
+          <Ionicons name="location-sharp" size={8} color={COLORS.primary} />
+          <Text style={styles.distanceText}>{item.distance || "Nearby"}</Text>
+        </View>
+      </View>
 
-    const toggleLike = useCallback(() => {
-      if (!isLiked) {
-        try {
-          Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
-        } catch {}
-        setShowBurst(true);
-        setTimeout(() => setShowBurst(false), 600);
-      } else {
-        try {
-          Haptics.selectionAsync();
-        } catch {}
-      }
-      toggleWishlistMutation.mutate();
-    }, [isLiked, toggleWishlistMutation]);
-
-    return (
-      <TouchableOpacity activeOpacity={0.85} onPress={handlePress} style={styles.card}>
-        <View style={styles.coverContainer}>
-          <Image
-            source={{ uri: item.coverUri }}
-            style={styles.coverImg}
-            contentFit="cover"
-            recyclingKey={item.coverUri}
-            cachePolicy="memory-disk"
-          />
-          <View style={styles.distanceBadge}>
-            <Ionicons name="location-sharp" size={8} color={COLORS.primary} />
-            <Text style={styles.distanceText}>{item.distance || "Nearby"}</Text>
+      <View style={styles.infoContainer}>
+        <Text numberOfLines={1} style={styles.titleText}>
+          {item.title || "Untitled Book"}
+        </Text>
+        <Text numberOfLines={1} style={styles.authorText}>
+          {item.author || "Unknown Author"}
+        </Text>
+        <View style={styles.priceRow}>
+          <Text style={styles.priceText}>₹{item.price ?? 0}</Text>
+          <View style={styles.heartContainer}>
+            <TouchableOpacity
+              activeOpacity={0.7}
+              onPress={toggleLike}
+              hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
+            >
+              <Ionicons
+                name={isLiked ? "heart" : "heart-outline"}
+                size={16}
+                color={isLiked ? COLORS.primary : COLORS.textMuted}
+              />
+            </TouchableOpacity>
+            {showBurst && <HeartBurst />}
           </View>
         </View>
-
-        <View style={styles.infoContainer}>
-          <Text numberOfLines={1} style={styles.titleText}>
-            {item.title || "Untitled Book"}
-          </Text>
-          <Text numberOfLines={1} style={styles.authorText}>
-            {item.author || "Unknown Author"}
-          </Text>
-          <View style={styles.priceRow}>
-            <Text style={styles.priceText}>₹{item.price ?? 0}</Text>
-            <View style={styles.heartContainer}>
-              <TouchableOpacity
-                activeOpacity={0.7}
-                onPress={toggleLike}
-                hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
-              >
-                <Ionicons
-                  name={isLiked ? "heart" : "heart-outline"}
-                  size={16}
-                  color={isLiked ? COLORS.primary : COLORS.textMuted}
-                />
-              </TouchableOpacity>
-              {showBurst && <HeartBurst />}
-            </View>
-          </View>
-        </View>
-      </TouchableOpacity>
-    );
-  }
-);
+      </View>
+    </TouchableOpacity>
+  );
+});
 
 const NearestBooks: React.FC<NearestBooksProps> = memo(({ books, onBookPress, onSeeAllPress }) => {
   const { data: wishlistData } = useQuery({

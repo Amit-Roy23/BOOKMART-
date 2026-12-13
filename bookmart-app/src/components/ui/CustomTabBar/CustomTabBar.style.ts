@@ -30,15 +30,6 @@ export const styles = StyleSheet.create({
     flexDirection: "row",
     alignItems: "center",
   },
-  centerIcon: {
-    position: "absolute",
-    top: 0,
-    bottom: 0,
-    right: 0,
-    width: rem(3.6) - 2,
-    alignItems: "center",
-    justifyContent: "center",
-  },
   switchButton: {
     backgroundColor: COLORS.primary,
     borderColor: "rgba(255, 255, 255, 0.35)",
@@ -57,13 +48,13 @@ export const styles = StyleSheet.create({
     justifyContent: "center",
     zIndex: 3,
   },
-  preview: {
+  ripple: {
     position: "absolute",
     top: 0,
-    bottom: 0,
-    left: 0,
-    flexDirection: "row",
-    alignItems: "center",
+    height: "100%",
+    borderRadius: rem(1.8),
+    borderWidth: 2,
+    borderColor: COLORS.primary,
   },
   slidingPill: {
     position: "absolute",

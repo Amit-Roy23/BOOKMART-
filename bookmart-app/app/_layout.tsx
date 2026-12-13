@@ -13,6 +13,7 @@ import Constants from "expo-constants";
 import { Platform } from "react-native";
 import { api } from "@/api/clients";
 import { IS_EXPO_GO } from "@/utils/expoGo";
+import ModeTransitionHost from "@/components/ui/ModeTransition";
 
 // Lazy-load native modules so the app doesn't crash if the dev build
 // hasn't been rebuilt after installing expo-notifications / expo-device.
@@ -177,12 +178,13 @@ export default function RootLayout() {
             <Stack screenOptions={{ headerShown: false }}>
               <Stack.Screen name="index" />
               <Stack.Screen name="(auth)" />
-              {/* Marketplace and Store cross-fade while the tab bar morphs between them */}
+              {/* Marketplace ⇄ Store switches happen under the portal overlay below */}
               <Stack.Screen name="(tabs)" options={{ animation: "fade", animationDuration: 220 }} />
               <Stack.Screen name="(store)" options={{ animation: "fade", animationDuration: 220 }} />
               <Stack.Screen name="(screens)" />
               <Stack.Screen name="(store-screens)" />
             </Stack>
+            <ModeTransitionHost />
           </PaperProvider>
         </QueryClientProvider>
       </GestureHandlerRootView>

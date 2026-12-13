@@ -30,13 +30,7 @@ const getInitials = (name?: string) => {
 };
 
 const HomeHeader: React.FC<HomeHeaderProps> = memo(
-  ({
-    avatarUri,
-    fullName,
-    notificationCount = 0,
-    onNotificationPress,
-    onAvatarPress,
-  }) => {
+  ({ avatarUri, fullName, notificationCount = 0, onNotificationPress, onAvatarPress }) => {
     return (
       <View style={styles.container}>
         <StatusBar style="dark" />
