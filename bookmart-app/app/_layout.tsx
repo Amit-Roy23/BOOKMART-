@@ -40,8 +40,16 @@ if (Notifications) {
   });
 }
 
+// Expo Go cannot receive remote push notifications on Android (SDK 53+), and creating
+// the notification channel there throws. Push only works in a development/production build.
+const isExpoGo = Constants.executionEnvironment === "storeClient";
+
 async function registerForPushNotificationsAsync(): Promise<string | null> {
   if (!Notifications) return null;
+  if (isExpoGo) {
+    console.log("ℹ️ Push notifications are skipped in Expo Go (they work in a development or production build).");
+    return null;
+  }
 
   if (Platform.OS === "android") {
     await Notifications.setNotificationChannelAsync("default", {
@@ -72,9 +80,7 @@ async function registerForPushNotificationsAsync(): Promise<string | null> {
   }
 
   try {
-    const projectId =
-      Constants.expoConfig?.extra?.eas?.projectId ??
-      (Constants as any).easConfig?.projectId;
+    const projectId = Constants.expoConfig?.extra?.eas?.projectId ?? (Constants as any).easConfig?.projectId;
     if (!projectId) {
       console.warn("EAS Project ID not found in configuration.");
     }
@@ -114,23 +120,28 @@ export default function RootLayout() {
       }
     });
 
-    registerForPushNotificationsAsync().then(async (token) => {
-      if (token) {
-        await SecureStore.setItemAsync("pushToken", token);
-        console.log("\n🚀 [METRO RELOAD] Generated New Expo Push Token:", token, "\n");
-        const accessToken = await SecureStore.getItemAsync("accessToken");
-        if (accessToken) {
-          try {
-            await api.post("/api/v1/notifications/devices/", { expo_push_token: token });
-            console.log("✅ [METRO RELOAD] Push token registered successfully on backend:", token);
-          } catch (err: any) {
-            console.warn("❌ [METRO RELOAD] Failed to register push token on backend:", err.message || err);
+    registerForPushNotificationsAsync()
+      .catch((err) => {
+        console.warn("Push notification setup failed:", err?.message || err);
+        return null;
+      })
+      .then(async (token) => {
+        if (token) {
+          await SecureStore.setItemAsync("pushToken", token);
+          console.log("\n🚀 [METRO RELOAD] Generated New Expo Push Token:", token, "\n");
+          const accessToken = await SecureStore.getItemAsync("accessToken");
+          if (accessToken) {
+            try {
+              await api.post("/api/v1/notifications/devices/", { expo_push_token: token });
+              console.log("✅ [METRO RELOAD] Push token registered successfully on backend:", token);
+            } catch (err: any) {
+              console.warn("❌ [METRO RELOAD] Failed to register push token on backend:", err.message || err);
+            }
           }
+        } else {
+          console.log("⚠️ [METRO RELOAD] Push notification token fetch skipped (see warnings above).");
         }
-      } else {
-        console.log("⚠️ [METRO RELOAD] Push notification token fetch skipped (see warnings above).");
-      }
-    });
+      });
 
     if (!Notifications) return;
 

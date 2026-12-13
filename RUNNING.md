@@ -86,7 +86,7 @@ See `bookmart-web/.env.example` for the full list.
 
 ## 4. Run the mobile app
 
-In `bookmart-app/`, create a file named `.env`:
+In `bookmart-app/`, create a file named `.env.local` (it overrides the committed `.env.development` / `.env.production`):
 
 ```
 # Using the deployed backend:
@@ -112,7 +112,7 @@ npm install
 npx expo start --go -c
 ```
 
-Scan the QR code with the **Expo Go** app. After changing `.env`, restart with `-c` so the new value is picked up.
+Scan the QR code with the **Expo Go** app. After changing `.env.local`, restart with `-c` so the new value is picked up.
 
 ---
 
@@ -121,4 +121,5 @@ Scan the QR code with the **Expo Go** app. After changing `.env`, restart with `
 - **Photos** are stored inside MongoDB (max 5 MB each). Vercel limits one upload request to about 4.5 MB, so keep listing photos reasonably small; phones' compressed photos are fine.
 - **Atlas free tier** holds 512 MB, which is plenty for testing.
 - **"Cannot connect to the database. Check MONGODB_URI."** means the string is wrong, the password is wrong, or Network Access does not allow `0.0.0.0/0`.
+- **Push notifications** don't work inside Expo Go on Android (an Expo limitation since SDK 53); in-app notifications still work. Real push needs a development or production build (`eas build`).
 - **App can't reach the PC backend**: phone and PC must be on the same Wi-Fi, and Windows Firewall must allow Node.js on private networks.
