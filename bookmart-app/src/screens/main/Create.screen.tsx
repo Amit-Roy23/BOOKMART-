@@ -13,8 +13,9 @@ import * as Haptics from "expo-haptics";
 import * as ImagePicker from "expo-image-picker";
 import * as Location from "expo-location";
 import { router, useNavigation, useRoute } from "expo-router";
+import { IS_EXPO_GO } from "@/utils/expoGo";
 import { StatusBar } from "expo-status-bar";
-import Constants, { ExecutionEnvironment } from "expo-constants";
+import Constants from "expo-constants";
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   ActivityIndicator,
@@ -385,24 +386,46 @@ const CreateScreen = () => {
     }
   }, [editListingData, userProfile]);
 
-
-
-const normalizeCategory = (catStr: string | null | undefined): string => {
-  if (!catStr) return "Others";
-  const lower = catStr.toLowerCase();
-  const matched = CATEGORIES.find(
-    (c) => c.label.toLowerCase() === lower || c.id.toLowerCase() === lower
-  );
-  if (matched) return matched.label;
-  if (lower.includes("fiction") || lower.includes("fantasy") || lower.includes("novel") || lower.includes("romance") || lower.includes("thriller")) return "Fiction";
-  if (lower.includes("academic") || lower.includes("textbook") || lower.includes("exam") || lower.includes("science") || lower.includes("computer") || lower.includes("engineering") || lower.includes("prog") || lower.includes("java") || lower.includes("tech")) return "Academic";
-  if (lower.includes("self") || lower.includes("motivation") || lower.includes("habit") || lower.includes("wellness")) return "Self Help";
-  if (lower.includes("bio") || lower.includes("memoir")) return "Biography";
-  if (lower.includes("business") || lower.includes("finance") || lower.includes("money") || lower.includes("market") || lower.includes("management")) return "Business";
-  if (lower.includes("literature") || lower.includes("classic") || lower.includes("poetry")) return "Literature";
-  if (lower.includes("comic") || lower.includes("manga") || lower.includes("anime")) return "Comics";
-  return "Others";
-};
+  const normalizeCategory = (catStr: string | null | undefined): string => {
+    if (!catStr) return "Others";
+    const lower = catStr.toLowerCase();
+    const matched = CATEGORIES.find((c) => c.label.toLowerCase() === lower || c.id.toLowerCase() === lower);
+    if (matched) return matched.label;
+    if (
+      lower.includes("fiction") ||
+      lower.includes("fantasy") ||
+      lower.includes("novel") ||
+      lower.includes("romance") ||
+      lower.includes("thriller")
+    )
+      return "Fiction";
+    if (
+      lower.includes("academic") ||
+      lower.includes("textbook") ||
+      lower.includes("exam") ||
+      lower.includes("science") ||
+      lower.includes("computer") ||
+      lower.includes("engineering") ||
+      lower.includes("prog") ||
+      lower.includes("java") ||
+      lower.includes("tech")
+    )
+      return "Academic";
+    if (lower.includes("self") || lower.includes("motivation") || lower.includes("habit") || lower.includes("wellness"))
+      return "Self Help";
+    if (lower.includes("bio") || lower.includes("memoir")) return "Biography";
+    if (
+      lower.includes("business") ||
+      lower.includes("finance") ||
+      lower.includes("money") ||
+      lower.includes("market") ||
+      lower.includes("management")
+    )
+      return "Business";
+    if (lower.includes("literature") || lower.includes("classic") || lower.includes("poetry")) return "Literature";
+    if (lower.includes("comic") || lower.includes("manga") || lower.includes("anime")) return "Comics";
+    return "Others";
+  };
 
   const categoryOptions = useMemo(() => {
     // Strictly the 8 Home screen categories
@@ -419,13 +442,10 @@ const normalizeCategory = (catStr: string | null | undefined): string => {
   const selectedCategoryObj = useMemo(() => {
     if (!categoryInput) return null;
     return (
-      categoryOptions.find(
-        (c) => c.label.toLowerCase() === categoryInput.toLowerCase()
-      ) || categoryOptions[categoryOptions.length - 1]
+      categoryOptions.find((c) => c.label.toLowerCase() === categoryInput.toLowerCase()) ||
+      categoryOptions[categoryOptions.length - 1]
     );
   }, [categoryInput, categoryOptions]);
-
-
 
   // ── Image Handlers ──
   const handleImagePick = (index: number) => {
@@ -515,13 +535,9 @@ const normalizeCategory = (catStr: string | null | undefined): string => {
 
   // ── Diagnostic Logging on Mount ──
   useEffect(() => {
-    const isExpoGo =
-      Constants.executionEnvironment === ExecutionEnvironment.StoreClient ||
-      Constants.appOwnership === "expo";
+    const isExpoGo = IS_EXPO_GO;
     const rawKey = Constants.expoConfig?.android?.config?.googleMaps?.apiKey;
-    const redactedKey = rawKey
-      ? `${rawKey.slice(0, 4)}...${rawKey.slice(-4)}`
-      : "UNDEFINED";
+    const redactedKey = rawKey ? `${rawKey.slice(0, 4)}...${rawKey.slice(-4)}` : "UNDEFINED";
     console.log("==================================================");
     console.log(`[MAP_DIAGNOSTICS] Runtime Environment: ${isExpoGo ? "EXPO_GO" : "CUSTOM_DEV_BUILD / STANDALONE"}`);
     console.log(`[MAP_DIAGNOSTICS] App Ownership: ${Constants.appOwnership || "standalone"}`);
@@ -530,9 +546,7 @@ const normalizeCategory = (catStr: string | null | undefined): string => {
     console.log("==================================================");
   }, []);
 
-  const isExpoGo =
-    Constants.executionEnvironment === ExecutionEnvironment.StoreClient ||
-    Constants.appOwnership === "expo";
+  const isExpoGo = IS_EXPO_GO;
 
   // ── Location ──
   const getCurrentLocation = useCallback(
@@ -548,16 +562,21 @@ const normalizeCategory = (catStr: string | null | undefined): string => {
         console.log("[LOCATION_DIAGNOSTICS] Permission status:", status);
 
         if (status !== "granted") {
-          console.log("[LOCATION_DIAGNOSTICS] (c) Permission not granted -> Fallback triggered (user profile / DEFAULT_COORDS)");
+          console.log(
+            "[LOCATION_DIAGNOSTICS] (c) Permission not granted -> Fallback triggered (user profile / DEFAULT_COORDS)"
+          );
           if (isManual) {
             showToast("Location permission denied. Using campus default.");
           }
           const defaultAddress = userProfile?.city_location || "Campus Area Pickup Point";
-          setLocation((prev) => prev || {
-            latitude: DEFAULT_COORDS.latitude,
-            longitude: DEFAULT_COORDS.longitude,
-            address: defaultAddress,
-          });
+          setLocation(
+            (prev) =>
+              prev || {
+                latitude: DEFAULT_COORDS.latitude,
+                longitude: DEFAULT_COORDS.longitude,
+                address: defaultAddress,
+              }
+          );
           return;
         }
 
@@ -656,11 +675,14 @@ const normalizeCategory = (catStr: string | null | undefined): string => {
         if (isManual) {
           showToast("Could not detect exact GPS. Using campus default.");
         }
-        setLocation((prev) => prev || {
-          latitude: DEFAULT_COORDS.latitude,
-          longitude: DEFAULT_COORDS.longitude,
-          address: userProfile?.city_location || "Campus Area Pickup Point",
-        });
+        setLocation(
+          (prev) =>
+            prev || {
+              latitude: DEFAULT_COORDS.latitude,
+              longitude: DEFAULT_COORDS.longitude,
+              address: userProfile?.city_location || "Campus Area Pickup Point",
+            }
+        );
       } finally {
         setIsFetchingLocation(false);
       }
@@ -1002,11 +1024,7 @@ const normalizeCategory = (catStr: string | null | undefined): string => {
                             },
                           ]}
                         >
-                          <Ionicons
-                            name={selectedCategoryObj.icon}
-                            size={15}
-                            color={selectedCategoryObj.iconColor}
-                          />
+                          <Ionicons name={selectedCategoryObj.icon} size={15} color={selectedCategoryObj.iconColor} />
                         </View>
                         <Text style={styles.dropdownTextSelected}>{selectedCategoryObj.label}</Text>
                       </View>
@@ -1191,9 +1209,7 @@ const normalizeCategory = (catStr: string | null | undefined): string => {
                 <View style={{ flex: 1, marginLeft: 10 }}>
                   <Text style={styles.locationTitle}>Pickup Location</Text>
                   <Text style={styles.locationSubtitle}>
-                    {isFetchingLocation
-                      ? "Detecting your location…"
-                      : "Buyers will see this general pickup area"}
+                    {isFetchingLocation ? "Detecting your location…" : "Buyers will see this general pickup area"}
                   </Text>
                 </View>
                 <TouchableOpacity
@@ -1286,11 +1302,7 @@ const normalizeCategory = (catStr: string | null | undefined): string => {
         animationType="slide"
         onRequestClose={() => setShowCategoryDropdown(false)}
       >
-        <TouchableOpacity
-          style={styles.modalOverlay}
-          activeOpacity={1}
-          onPress={() => setShowCategoryDropdown(false)}
-        >
+        <TouchableOpacity style={styles.modalOverlay} activeOpacity={1} onPress={() => setShowCategoryDropdown(false)}>
           <View style={styles.modalContent} onStartShouldSetResponder={() => true}>
             <View style={styles.modalHandle} />
             <View style={styles.modalHeader}>
@@ -1339,12 +1351,7 @@ const normalizeCategory = (catStr: string | null | undefined): string => {
                     >
                       <Ionicons name={cat.icon} size={20} color={cat.iconColor} />
                     </View>
-                    <Text
-                      style={[
-                        styles.categoryOptionLabel,
-                        isSelected && styles.categoryOptionLabelSelected,
-                      ]}
-                    >
+                    <Text style={[styles.categoryOptionLabel, isSelected && styles.categoryOptionLabelSelected]}>
                       {cat.label}
                     </Text>
                     {isSelected ? (
@@ -1633,8 +1640,6 @@ const styles = StyleSheet.create({
     alignItems: "center",
     justifyContent: "center",
   },
-
-
 
   // Condition grid
   conditionGrid: {

@@ -12,6 +12,7 @@ import * as SecureStore from "expo-secure-store";
 import Constants from "expo-constants";
 import { Platform } from "react-native";
 import { api } from "@/api/clients";
+import { IS_EXPO_GO } from "@/utils/expoGo";
 
 // Lazy-load native modules so the app doesn't crash if the dev build
 // hasn't been rebuilt after installing expo-notifications / expo-device.
@@ -42,7 +43,7 @@ if (Notifications) {
 
 // Expo Go cannot receive remote push notifications on Android (SDK 53+), and creating
 // the notification channel there throws. Push only works in a development/production build.
-const isExpoGo = Constants.executionEnvironment === "storeClient";
+const isExpoGo = IS_EXPO_GO;
 
 async function registerForPushNotificationsAsync(): Promise<string | null> {
   if (!Notifications) return null;
