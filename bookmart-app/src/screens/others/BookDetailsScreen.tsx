@@ -18,7 +18,7 @@ import {
   Text,
   TouchableOpacity,
   View,
-  ViewToken,
+  type ListViewToken,
 } from "react-native";
 import Animated, { cancelAnimation, useAnimatedStyle, useSharedValue, withTiming } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -181,7 +181,7 @@ const BookDetailsScreen = () => {
     viewAreaCoveragePercentThreshold: 50,
   }).current;
 
-  const onViewableItemsChanged = useRef(({ viewableItems }: { viewableItems: ViewToken[] }) => {
+  const onViewableItemsChanged = useRef(({ viewableItems }: { viewableItems: ListViewToken[] }) => {
     if (viewableItems.length > 0 && viewableItems[0]?.index !== null && viewableItems[0]?.index !== undefined) {
       const index = viewableItems[0].index;
       currentIndexRef.current = index;

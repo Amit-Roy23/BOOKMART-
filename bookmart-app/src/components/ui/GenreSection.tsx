@@ -3,6 +3,7 @@ import React, { memo, useCallback, useEffect, useRef } from "react";
 import {
   NativeScrollEvent,
   NativeSyntheticEvent,
+  type ScrollViewInstance,
   ScrollView,
   StyleSheet,
   Text,
@@ -116,7 +117,7 @@ const REPEATED_CATEGORIES = Array.from({ length: NUM_SETS }).flatMap((_, setInde
 
 const GenreSection = memo(() => {
   const navigation = useNavigation<any>();
-  const scrollRef = useRef<ScrollView>(null);
+  const scrollRef = useRef<ScrollViewInstance>(null);
   const isInitializedRef = useRef(false);
 
   const handlePress = useCallback(

@@ -5,7 +5,7 @@ import { rem } from "@/utils/responsive";
 import { Image } from "expo-image";
 import { LinearGradient } from "expo-linear-gradient";
 import React, { memo, useCallback, useEffect, useRef, useState } from "react";
-import { Dimensions, FlatList, StyleSheet, Text, TouchableOpacity, View, ViewToken } from "react-native";
+import { Dimensions, FlatList, StyleSheet, Text, TouchableOpacity, View, type ListViewToken } from "react-native";
 import Animated, { cancelAnimation, useAnimatedStyle, useSharedValue, withTiming } from "react-native-reanimated";
 
 const { width: SCREEN_WIDTH } = Dimensions.get("window");
@@ -108,7 +108,7 @@ const PromoBanner: React.FC<PromoBannerProps> = memo(({ banners = DEFAULT_BANNER
     viewAreaCoveragePercentThreshold: 50,
   }).current;
 
-  const onViewableItemsChanged = useRef(({ viewableItems }: { viewableItems: ViewToken[] }) => {
+  const onViewableItemsChanged = useRef(({ viewableItems }: { viewableItems: ListViewToken[] }) => {
     if (viewableItems.length > 0 && viewableItems[0]?.index !== null && viewableItems[0]?.index !== undefined) {
       const index = viewableItems[0].index;
 

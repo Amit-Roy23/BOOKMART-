@@ -16,10 +16,13 @@ import { COLORS } from "@/constants/colors";
 import { rem } from "@/utils/responsive";
 import { styles } from "./CustomTabBar.style";
 
+// Props passed by expo-router's <Tabs tabBar={...}> (SDK 58+): there is no `navigation`
+// object any more; tab presses go through `emitter` and `navigateToTab`.
 export interface CustomTabBarProps {
   state: any;
   descriptors: any;
-  navigation: any;
+  emitter: any;
+  navigateToTab: (routeKey: string) => void;
 }
 
 interface AnimatedTabItemProps {
@@ -43,75 +46,73 @@ const BUBBLE_WOBBLE = {
   mass: 0.6,
 };
 
-const AnimatedTabItem: React.FC<AnimatedTabItemProps> = memo(
-  ({ route, isFocused, options, onPress, onLongPress }) => {
-    const scale = useSharedValue(isFocused ? 1.14 : 1.0);
-    const pressedScale = useSharedValue(1.0);
+const AnimatedTabItem: React.FC<AnimatedTabItemProps> = memo(({ route, isFocused, options, onPress, onLongPress }) => {
+  const scale = useSharedValue(isFocused ? 1.14 : 1.0);
+  const pressedScale = useSharedValue(1.0);
 
-    useEffect(() => {
-      if (isFocused) {
-        // Soft bubble pop & float
-        scale.value = withSequence(
-          withTiming(0.9, { duration: 70, easing: Easing.out(Easing.quad) }),
-          withSpring(1.2, BUBBLE_WOBBLE),
-          withSpring(1.14, BUBBLE_SPRING)
-        );
-      } else {
-        scale.value = withSpring(1.0, BUBBLE_SPRING);
-      }
-    }, [isFocused]);
-
-    const animatedIconStyle = useAnimatedStyle(() => ({
-      transform: [{ scale: scale.value * pressedScale.value }],
-    }));
-
-    const handlePressIn = () => {
-      pressedScale.value = withTiming(0.86, { duration: 70, easing: Easing.out(Easing.quad) });
-    };
-
-    const handlePressOut = () => {
-      pressedScale.value = withSpring(1.0, BUBBLE_SPRING);
-    };
-
-    // Determine icon name based on route
-    let iconName: keyof typeof Ionicons.glyphMap = "home-outline";
-    const normalizedRouteName = route.name.toLowerCase();
-    if (normalizedRouteName === "home") {
-      iconName = isFocused ? "home" : "home-outline";
-    } else if (normalizedRouteName === "create") {
-      iconName = isFocused ? "add-circle" : "add-circle-outline";
-    } else if (normalizedRouteName === "analytics") {
-      iconName = isFocused ? "bar-chart" : "bar-chart-outline";
-    } else if (normalizedRouteName === "profile") {
-      iconName = isFocused ? "person" : "person-outline";
+  useEffect(() => {
+    if (isFocused) {
+      // Soft bubble pop & float
+      scale.value = withSequence(
+        withTiming(0.9, { duration: 70, easing: Easing.out(Easing.quad) }),
+        withSpring(1.2, BUBBLE_WOBBLE),
+        withSpring(1.14, BUBBLE_SPRING)
+      );
+    } else {
+      scale.value = withSpring(1.0, BUBBLE_SPRING);
     }
+  }, [isFocused]);
 
-    const color = isFocused ? COLORS.primary : COLORS.textMuted;
+  const animatedIconStyle = useAnimatedStyle(() => ({
+    transform: [{ scale: scale.value * pressedScale.value }],
+  }));
 
-    return (
-      <Pressable
-        accessibilityRole="button"
-        accessibilityState={isFocused ? { selected: true } : {}}
-        accessibilityLabel={options.tabBarAccessibilityLabel}
-        testID={options.tabBarButtonTestID || (options as any).tabBarTestID}
-        onPress={() => {
-          Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
-          onPress();
-        }}
-        onLongPress={onLongPress}
-        onPressIn={handlePressIn}
-        onPressOut={handlePressOut}
-        style={styles.tabItem}
-      >
-        <Animated.View style={[styles.iconWrapper, animatedIconStyle]}>
-          <Ionicons name={iconName} size={rem(1.5)} color={color} />
-        </Animated.View>
-      </Pressable>
-    );
+  const handlePressIn = () => {
+    pressedScale.value = withTiming(0.86, { duration: 70, easing: Easing.out(Easing.quad) });
+  };
+
+  const handlePressOut = () => {
+    pressedScale.value = withSpring(1.0, BUBBLE_SPRING);
+  };
+
+  // Determine icon name based on route
+  let iconName: keyof typeof Ionicons.glyphMap = "home-outline";
+  const normalizedRouteName = route.name.toLowerCase();
+  if (normalizedRouteName === "home") {
+    iconName = isFocused ? "home" : "home-outline";
+  } else if (normalizedRouteName === "create") {
+    iconName = isFocused ? "add-circle" : "add-circle-outline";
+  } else if (normalizedRouteName === "analytics") {
+    iconName = isFocused ? "bar-chart" : "bar-chart-outline";
+  } else if (normalizedRouteName === "profile") {
+    iconName = isFocused ? "person" : "person-outline";
   }
-);
 
-const CustomTabBar: React.FC<CustomTabBarProps> = memo(({ state, descriptors, navigation }) => {
+  const color = isFocused ? COLORS.primary : COLORS.textMuted;
+
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityState={isFocused ? { selected: true } : {}}
+      accessibilityLabel={options.tabBarAccessibilityLabel}
+      testID={options.tabBarButtonTestID || (options as any).tabBarTestID}
+      onPress={() => {
+        Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+        onPress();
+      }}
+      onLongPress={onLongPress}
+      onPressIn={handlePressIn}
+      onPressOut={handlePressOut}
+      style={styles.tabItem}
+    >
+      <Animated.View style={[styles.iconWrapper, animatedIconStyle]}>
+        <Ionicons name={iconName} size={rem(1.5)} color={color} />
+      </Animated.View>
+    </Pressable>
+  );
+});
+
+const CustomTabBar: React.FC<CustomTabBarProps> = memo(({ state, descriptors, emitter, navigateToTab }) => {
   const insets = useSafeAreaInsets();
   const [containerWidth, setContainerWidth] = useState<number>(0);
   const previousIndex = useRef<number>(state.index);
@@ -159,11 +160,7 @@ const CustomTabBar: React.FC<CustomTabBarProps> = memo(({ state, descriptors, na
   }, [state.index, tabWidth, pillWidth]);
 
   const animatedPillStyle = useAnimatedStyle(() => ({
-    transform: [
-      { translateX: pillTranslateX.value },
-      { scaleX: pillScaleX.value },
-      { scaleY: pillScaleY.value },
-    ],
+    transform: [{ translateX: pillTranslateX.value }, { scaleX: pillScaleX.value }, { scaleY: pillScaleY.value }],
     width: pillWidth > 0 ? pillWidth : 0,
     opacity: pillWidth > 0 ? 1 : 0,
   }));
@@ -188,19 +185,19 @@ const CustomTabBar: React.FC<CustomTabBarProps> = memo(({ state, descriptors, na
         const isFocused = state.index === index;
 
         const onPress = () => {
-          const event = navigation.emit({
+          const event = emitter.emit({
             type: "tabPress",
             target: route.key,
             canPreventDefault: true,
           });
 
           if (!isFocused && !event.defaultPrevented) {
-            navigation.navigate(route.name, route.params);
+            navigateToTab(route.key);
           }
         };
 
         const onLongPress = () => {
-          navigation.emit({
+          emitter.emit({
             type: "tabLongPress",
             target: route.key,
           });

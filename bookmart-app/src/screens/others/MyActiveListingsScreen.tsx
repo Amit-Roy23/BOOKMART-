@@ -211,7 +211,11 @@ export default function MyActiveListingsScreen() {
         </View>
         <Text style={styles.promoDesc}>Get 3x more visibility and reach more buyers.</Text>
       </View>
-      <TouchableOpacity style={styles.boostBtn} activeOpacity={0.8} onPress={() => router.push("/(screens)/BoostListing")}>
+      <TouchableOpacity
+        style={styles.boostBtn}
+        activeOpacity={0.8}
+        onPress={() => router.push("/(screens)/BoostListing")}
+      >
         <Text style={styles.boostBtnText}>Boost Now</Text>
       </TouchableOpacity>
     </View>
@@ -235,16 +239,39 @@ export default function MyActiveListingsScreen() {
           showsVerticalScrollIndicator={false}
           ListHeaderComponent={<>{renderSummarySection()}</>}
           ListEmptyComponent={
-            <View style={{ alignItems: "center", justifyContent: "center", paddingVertical: 40, backgroundColor: COLORS.white, borderRadius: 16, marginVertical: 12, paddingHorizontal: 20 }}>
+            <View
+              style={{
+                alignItems: "center",
+                justifyContent: "center",
+                paddingVertical: 40,
+                backgroundColor: COLORS.white,
+                borderRadius: 16,
+                marginVertical: 12,
+                paddingHorizontal: 20,
+              }}
+            >
               <Ionicons name="book-outline" size={48} color={COLORS.primary} style={{ marginBottom: 12 }} />
               <Text style={{ fontSize: rem(1), fontFamily: FONTS.manrope.bold, color: COLORS.text, marginBottom: 4 }}>
                 No Listings Found
               </Text>
-              <Text style={{ fontSize: rem(0.75), fontFamily: FONTS.manrope.regular, color: COLORS.textMuted, textAlign: "center", marginBottom: 16 }}>
+              <Text
+                style={{
+                  fontSize: rem(0.75),
+                  fontFamily: FONTS.manrope.regular,
+                  color: COLORS.textMuted,
+                  textAlign: "center",
+                  marginBottom: 16,
+                }}
+              >
                 You haven't listed any books for sale yet.
               </Text>
               <TouchableOpacity
-                style={{ backgroundColor: COLORS.primary, paddingHorizontal: 20, paddingVertical: 10, borderRadius: 20 }}
+                style={{
+                  backgroundColor: COLORS.primary,
+                  paddingHorizontal: 20,
+                  paddingVertical: 10,
+                  borderRadius: 20,
+                }}
                 onPress={() => router.push("/(tabs)/create")}
               >
                 <Text style={{ color: COLORS.white, fontFamily: FONTS.manrope.semibold, fontSize: rem(0.75) }}>
@@ -253,7 +280,9 @@ export default function MyActiveListingsScreen() {
               </TouchableOpacity>
             </View>
           }
-          ListFooterComponent={myListings.length > 0 ? <View style={styles.footerSpacing}>{renderPromoCard()}</View> : null}
+          ListFooterComponent={
+            myListings.length > 0 ? <View style={styles.footerSpacing}>{renderPromoCard()}</View> : undefined
+          }
           onRefresh={refetch}
           refreshing={isLoading}
         />
@@ -261,11 +290,7 @@ export default function MyActiveListingsScreen() {
 
       {/* Floating Action Button */}
       <View style={[styles.fabContainer, { bottom: insets.bottom + SPACING.xl * 3 }]}>
-        <TouchableOpacity
-          style={styles.fab}
-          activeOpacity={0.9}
-          onPress={() => router.push("/(tabs)/create")}
-        >
+        <TouchableOpacity style={styles.fab} activeOpacity={0.9} onPress={() => router.push("/(tabs)/create")}>
           <FontAwesome name="book" size={24} color={COLORS.white} />
         </TouchableOpacity>
       </View>
