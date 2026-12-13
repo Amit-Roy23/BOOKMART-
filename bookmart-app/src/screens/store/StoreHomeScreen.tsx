@@ -8,7 +8,7 @@ import { FlatList, RefreshControl, ScrollView, StyleSheet, Text, TouchableOpacit
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { STORE_KEYS, storeApi, type StoreProduct } from "@/api/store";
-import { ErrorView, LoadingView, ModeSwitch, ProductCard, SectionHeader } from "@/components/store/StoreUI";
+import { ErrorView, LoadingView, ProductCard, SectionHeader } from "@/components/store/StoreUI";
 import { COLORS } from "@/constants/colors";
 import { FONTS } from "@/constants/fonts";
 import { SPACING } from "@/constants/spacings";
@@ -108,8 +108,6 @@ export default function StoreHomeScreen() {
           />
         }
       >
-        <ModeSwitch mode="B2C" style={{ marginHorizontal: SPACING.md, marginBottom: SPACING.md }} />
-
         <TouchableOpacity
           activeOpacity={0.8}
           style={styles.search}
