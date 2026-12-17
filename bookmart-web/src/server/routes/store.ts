@@ -2468,7 +2468,7 @@ const DEMO_PRODUCTS = [
 const seedState = globalThis as unknown as { __bookmartStoreSeed?: Promise<void> };
 
 async function ensureDemoProducts(): Promise<void> {
-  if (!env.storeSeedDemo) return;
+  if (!env.storeSeedDemo) return retireDemoProducts();
   seedState.__bookmartStoreSeed ??= (async () => {
     const meta = await col('meta');
     if (await meta.findOne({ _id: 'store_demo_seeded' as never })) return;
@@ -2518,6 +2518,43 @@ async function ensureDemoProducts(): Promise<void> {
     await meta.updateOne(
       { _id: 'store_demo_seeded' as never },
       { $set: { at: now() } },
+      { upsert: true }
+    );
+  })().catch((err) => {
+    seedState.__bookmartStoreSeed = undefined;
+    throw err;
+  });
+  await seedState.__bookmartStoreSeed;
+}
+
+/**
+ * A live store must not sell books it does not have. If demo books were added to
+ * this database earlier (for example by a development run), hide them once when
+ * demo data is turned off. Only Bookmart's own products for the demo titles are
+ * hidden (sellers' offers are untouched), and they are deactivated, not deleted,
+ * so past orders still show them. It runs once; products added later are safe.
+ */
+async function retireDemoProducts(): Promise<void> {
+  seedState.__bookmartStoreSeed ??= (async () => {
+    const meta = await col('meta');
+    if (!(await meta.findOne({ _id: 'store_demo_seeded' as never }))) return;
+    if (await meta.findOne({ _id: 'store_demo_retired' as never })) return;
+    const titles = DEMO_PRODUCTS.map((d) => new RegExp(`^${escapeRegex(d.title)}$`, 'i'));
+    const bookIds = (
+      await (await col('books')).find({ title: { $in: titles } } as never).toArray()
+    ).map((b) => b._id);
+    const result = await (
+      await col('store_products')
+    ).updateMany(
+      {
+        book_id: { $in: bookIds },
+        $or: [{ seller_id: { $exists: false } }, { seller_id: null }],
+      } as never,
+      { $set: { is_active: false, updated_at: now() } }
+    );
+    await meta.updateOne(
+      { _id: 'store_demo_retired' as never },
+      { $set: { at: now(), products: result.modifiedCount } },
       { upsert: true }
     );
   })().catch((err) => {
