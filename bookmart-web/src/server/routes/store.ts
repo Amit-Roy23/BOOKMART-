@@ -14,6 +14,10 @@
  */
 import { env } from '../env';
 import { getOrCreateAuthor, createBook } from '../books';
+import { BINDINGS, BINDING_LABEL } from '../catalogue';
+import { CONDITION_LABEL, DEFECT_LABEL, DISPATCH_LABEL, IMAGE_LABEL } from '../listing-rules';
+import { absoluteUrl } from '../media';
+import { audit, notifySeller, requireSeller } from '../seller-core';
 import { col, escapeRegex, icontains, iexact, nextId, type Doc } from '../db';
 import {
   ApiError,
@@ -55,7 +59,7 @@ const DEMO_STEP_MINUTES: Record<string, number> = {
 };
 
 const PAYMENT_METHODS = ['UPI', 'CARD', 'NETBANKING', 'COD'] as const;
-const FORMATS = ['PAPERBACK', 'HARDCOVER'] as const;
+const FORMATS = BINDINGS;
 const FULFILMENT_STEPS = [
   'CONFIRMED',
   'PACKED',
@@ -105,7 +109,19 @@ const round2 = (n: number) => Math.round(n * 100) / 100;
 
 // ── Products ───────────────────────────────────────────────
 
-async function productsOut(ctx: Ctx, products: Doc[], userId?: number | null): Promise<Doc[]> {
+/** Days from confirmation to delivery: the seller's dispatch time plus transit. */
+const TRANSIT_DAYS = 4;
+export function deliveryDaysFor(p: Doc): number {
+  if (!p.seller_id) return DELIVERY_DAYS;
+  const dispatch = Number(p.shipping?.dispatch_hours ?? 48);
+  return Math.max(1, Math.ceil(dispatch / 24)) + TRANSIT_DAYS;
+}
+
+export async function productsOut(
+  ctx: Ctx,
+  products: Doc[],
+  userId?: number | null
+): Promise<Doc[]> {
   const books = await load(
     'books',
     products.map((p) => p.book_id)
@@ -117,6 +133,10 @@ async function productsOut(ctx: Ctx, products: Doc[], userId?: number | null): P
   const genres = await load(
     'genres',
     [...books.values()].flatMap((b) => b.genre_ids ?? [])
+  );
+  const sellers = await load(
+    'sellers',
+    products.map((p) => p.seller_id)
   );
   let cartQty = new Map<number, number>();
   if (userId) {
@@ -131,32 +151,63 @@ async function productsOut(ctx: Ctx, products: Doc[], userId?: number | null): P
     const genreList = (book.genre_ids ?? [])
       .map((id: number) => genres.get(id))
       .filter(Boolean) as Doc[];
-    const discount = p.mrp > p.price ? Math.round(((p.mrp - p.price) / p.mrp) * 100) : 0;
+    const isUsed = p.listing_type === 'USED';
+    const discount = !isUsed && p.mrp > p.price ? Math.round(((p.mrp - p.price) / p.mrp) * 100) : 0;
+    const seller = p.seller_id ? sellers.get(p.seller_id) : null;
+    const images: Doc[] = p.images ?? [];
+    const front = images.find((i) => i.type === 'FRONT')?.url;
+    // Buyers see the actual copy for used books (§10), the catalogue cover otherwise.
+    const cover = isUsed && front ? front : book.cover_url || front || null;
+    const condition = p.condition ?? 'NEW';
     return {
       id: p._id,
       book_id: p.book_id,
       title: book.title ?? 'Untitled',
+      subtitle: book.subtitle ?? '',
       author: authorNames.join(', '),
       authors: authorNames,
-      cover_url: book.cover_url || null,
+      cover_url: absoluteUrl(ctx.origin, cover),
       description: book.description ?? '',
       publisher: book.publisher ?? '',
       isbn_13: book.isbn_13 ?? null,
+      edition: book.edition ?? '',
+      publication_year:
+        book.publication_year ??
+        (book.published_date ? Number(String(book.published_date).slice(0, 4)) || null : null),
       language: p.language || book.language || 'English',
-      pages: p.pages ?? null,
+      pages: p.pages ?? book.page_count ?? null,
       genres: genreList.map((g) => ({ id: g._id, name: g.name, slug: g.slug })),
       format: p.format,
+      format_label: BINDING_LABEL[p.format] ?? p.format,
+      listing_type: isUsed ? 'USED' : 'NEW',
+      condition,
+      condition_label: CONDITION_LABEL[condition] ?? condition,
+      defects: isUsed
+        ? (p.defects ?? []).map((d: string) => ({ code: d, label: DEFECT_LABEL[d] ?? d }))
+        : [],
+      defect_description: isUsed ? (p.defect_description ?? '') : '',
+      images: images.map((i) => ({
+        type: i.type,
+        label: IMAGE_LABEL[i.type] ?? i.type,
+        url: absoluteUrl(ctx.origin, i.url),
+      })),
+      seller: seller
+        ? { id: seller._id, name: seller.store_name, slug: seller.slug }
+        : { id: null, name: 'Bookmart', slug: null },
+      dispatch_label: p.seller_id ? (DISPATCH_LABEL[p.shipping?.dispatch_hours] ?? null) : null,
       price: money(p.price),
-      mrp: money(p.mrp),
+      mrp: isUsed ? null : money(p.mrp),
+      original_price: isUsed ? money(p.original_price) : null,
       discount_percentage: discount,
       stock: p.stock,
+      min_order_qty: p.min_order_qty ?? 1,
       in_stock: p.is_active && p.stock > 0,
       low_stock: p.stock > 0 && p.stock <= 5,
       is_active: !!p.is_active,
       sold_count: p.sold_count ?? 0,
       rating: p.rating ?? null,
       in_cart_quantity: cartQty.get(p._id) ?? 0,
-      delivery_days: DELIVERY_DAYS,
+      delivery_days: deliveryDaysFor(p),
       created_at: iso(p.created_at),
     };
   });
@@ -232,6 +283,15 @@ async function listProducts(ctx: Ctx) {
   if (q.get('in_stock') === 'true') filter.stock = { $gt: 0 };
   const format = trimmed(q.get('format')).toUpperCase();
   if (format) filter.format = oneOf(format, FORMATS, 'format');
+  const type = trimmed(q.get('type')).toUpperCase();
+  if (type === 'NEW') filter.listing_type = { $ne: 'USED' };
+  else if (type === 'USED') filter.listing_type = 'USED';
+  else if (type) throw badRequest({ type: 'Use NEW or USED.' });
+  const sellerSlug = trimmed(q.get('seller'));
+  if (sellerSlug) {
+    const seller = await (await col('sellers')).findOne({ slug: sellerSlug } as never);
+    filter.seller_id = seller ? seller._id : -1;
+  }
   const ordering = q.get('ordering') || '-sold_count';
   const sort = PRODUCT_ORDERINGS[ordering];
   if (!sort)
@@ -264,11 +324,32 @@ async function productDetail(ctx: Ctx) {
   const related = await (
     await col('store_products')
   )
-    .find({ is_active: true, _id: { $ne: product._id }, book_id: { $in: relatedBooks } } as never)
+    .find({
+      is_active: true,
+      _id: { $ne: product._id },
+      book_id: { $in: relatedBooks.filter((id) => id !== product.book_id) },
+    } as never)
     .sort({ sold_count: -1 })
     .limit(8)
     .toArray();
-  return json({ ...out, related: await productsOut(ctx, related, ctx.userId) });
+  // Other offers for the same edition (other sellers, other conditions).
+  const others = await (
+    await col('store_products')
+  )
+    .find({
+      is_active: true,
+      book_id: product.book_id,
+      _id: { $ne: product._id },
+      stock: { $gt: 0 },
+    } as never)
+    .sort({ price: 1 })
+    .limit(10)
+    .toArray();
+  return json({
+    ...out,
+    related: await productsOut(ctx, related, ctx.userId),
+    other_offers: await productsOut(ctx, others, ctx.userId),
+  });
 }
 
 async function storeHome(ctx: Ctx) {
@@ -390,9 +471,11 @@ async function cartOut(ctx: Ctx, userId: number) {
     .map((i) => {
       const p = products.get(i.product_id)!;
       const available = p.is_active ? p.stock : 0;
+      const moq = p.min_order_qty ?? 1;
       let issue: string | null = null;
       if (available === 0) issue = 'Out of stock';
       else if (i.quantity > available) issue = `Only ${available} left`;
+      else if (i.quantity < moq) issue = `Minimum order is ${moq} copies`;
       return {
         product: productJson.get(p._id),
         quantity: i.quantity,
@@ -400,7 +483,7 @@ async function cartOut(ctx: Ctx, userId: number) {
         available_quantity: available,
         issue,
         _price: p.price,
-        _mrp: p.mrp,
+        _mrp: p.listing_type === 'USED' ? p.price : p.mrp,
       };
     });
   const purchasable = lines.filter((l) => !l.issue);
@@ -439,7 +522,12 @@ async function setCartQuantity(
   const cart = (await carts.findOne({ _id: userId as never })) ?? { _id: userId, items: [] };
   const items: Doc[] = cart.items ?? [];
   const existing = items.find((i) => i.product_id === productId);
-  const target = mode === 'add' ? (existing?.quantity ?? 0) + quantity : quantity;
+  const moq = product.min_order_qty ?? 1;
+  let target = mode === 'add' ? (existing?.quantity ?? 0) + quantity : quantity;
+  // Adding a book with a minimum order quantity adds at least that many copies.
+  if (mode === 'add' && target < moq) target = moq;
+  if (target < moq)
+    throw badRequest({ quantity: `The seller's minimum order for this book is ${moq} copies.` });
   if (target > MAX_QTY_PER_ITEM)
     throw badRequest({ quantity: `You can buy up to ${MAX_QTY_PER_ITEM} copies of a book.` });
   if (product.stock <= 0) throw badRequest({ product_id: 'This book is out of stock.' });
@@ -625,7 +713,48 @@ function paymentStatusLabel(order: Doc): string {
   return 'Pending';
 }
 
-function orderOut(order: Doc, detailed = true) {
+/** Buyers can cancel until any part of the order has left a seller or the warehouse. */
+function canBuyerCancel(order: Doc): boolean {
+  if (!CANCELLABLE.includes(order.status)) return false;
+  return (order.shipments ?? []).every((s: Doc) =>
+    ['CONFIRMED', 'PACKED', 'CANCELLED'].includes(s.status)
+  );
+}
+
+function shipmentOut(order: Doc, shipment: Doc, sellers: Map<number, Doc>) {
+  const seller = shipment.seller_id ? sellers.get(shipment.seller_id) : null;
+  return {
+    id: shipment.id,
+    seller: seller
+      ? { id: seller._id, name: seller.store_name, slug: seller.slug }
+      : { id: null, name: 'Bookmart', slug: null },
+    status: shipment.status,
+    status_label: STATUS_LABEL[shipment.status] ?? shipment.status,
+    product_ids: shipment.product_ids,
+    items_count: shipmentItems(order, shipment).reduce((n: number, i: Doc) => n + i.quantity, 0),
+    courier: shipment.courier ?? null,
+    tracking_number: shipment.tracking_number ?? null,
+    dispatch_by: iso(shipment.dispatch_by),
+    shipped_at: iso(shipment.shipped_at),
+    delivered_at: iso(shipment.delivered_at),
+    cancel_reason: shipment.cancel_reason ?? null,
+    refund_amount: money(shipment.refund_amount ?? null),
+  };
+}
+
+/** Detailed order JSON with seller names for each item and shipment. */
+async function orderJson(order: Doc) {
+  return orderOut(
+    order,
+    true,
+    await load(
+      'sellers',
+      (order.shipments ?? []).map((s: Doc) => s.seller_id)
+    )
+  );
+}
+
+function orderOut(order: Doc, detailed = true, sellers: Map<number, Doc> = new Map()) {
   const p = order.payment ?? {};
   const out: Doc = {
     id: order._id,
@@ -641,7 +770,7 @@ function orderOut(order: Doc, detailed = true) {
     payment_status: p.status,
     payment_status_label: paymentStatusLabel(order),
     can_pay: ['PENDING_PAYMENT', 'PAYMENT_FAILED'].includes(order.status) && p.method !== 'COD',
-    can_cancel: CANCELLABLE.includes(order.status),
+    can_cancel: canBuyerCancel(order),
     can_track: FULFILMENT_STEPS.includes(order.status),
     estimated_delivery: iso(order.estimated_delivery),
     delivered_at: iso(order.delivered_at),
@@ -662,8 +791,18 @@ function orderOut(order: Doc, detailed = true) {
       mrp: money(i.mrp),
       quantity: i.quantity,
       line_total: money(i.unit_price * i.quantity),
+      seller_id: i.seller_id ?? null,
+      seller_name: i.seller_id ? (sellers.get(i.seller_id)?.store_name ?? 'Seller') : 'Bookmart',
+      listing_type: i.listing_type ?? 'NEW',
+      condition: i.condition ?? 'NEW',
+      condition_label: CONDITION_LABEL[i.condition ?? 'NEW'] ?? 'New',
+      cancelled: (order.shipments ?? []).some(
+        (s: Doc) => s.status === 'CANCELLED' && s.product_ids.includes(i.product_id)
+      ),
     })),
     pricing: moneyPricing(order.pricing),
+    refunded_amount: money(order.refunded_amount ?? 0),
+    shipments: (order.shipments ?? []).map((s: Doc) => shipmentOut(order, s, sellers)),
     address: order.address,
     payment: {
       method: p.method,
@@ -757,8 +896,10 @@ async function confirmOrder(order: Doc, paid: boolean): Promise<void> {
   const at = now();
   order.status = 'CONFIRMED';
   order.confirmed_at = at;
-  order.estimated_delivery = new Date(at.getTime() + DELIVERY_DAYS * 86_400_000);
+  const days = Math.max(...order.items.map((i: Doc) => i.delivery_days ?? DELIVERY_DAYS));
+  order.estimated_delivery = new Date(at.getTime() + days * 86_400_000);
   order.expires_at = null;
+  order.shipments = buildShipments(order.items, at);
   if (paid) {
     order.payment.status = 'SUCCESS';
     order.payment.paid_at = at;
@@ -776,9 +917,114 @@ async function confirmOrder(order: Doc, paid: boolean): Promise<void> {
     userId: order.user_id,
     type: 'ORDER_UPDATE',
     title: 'Order confirmed 🎉',
-    body: `Your order ${order.order_number} is confirmed and will arrive in about ${DELIVERY_DAYS} days.`,
+    body: `Your order ${order.order_number} is confirmed and will arrive in about ${days} days.`,
     data: { order_id: order._id },
   });
+  await notifySellersOfOrder(order);
+}
+
+// ── Shipments (one per seller; Bookmart's own books are seller_id null) ──
+
+const SHIP_STEPS = FULFILMENT_STEPS;
+
+function buildShipments(items: Doc[], at: Date): Doc[] {
+  const groups = new Map<number | null, Doc[]>();
+  for (const item of items) {
+    const key = item.seller_id ?? null;
+    groups.set(key, [...(groups.get(key) ?? []), item]);
+  }
+  return [...groups.entries()].map(([sellerId, list], i) => {
+    const hours = sellerId
+      ? Math.max(...list.map((x) => (x.dispatch_hours === 0 ? 12 : (x.dispatch_hours ?? 48))))
+      : 24;
+    return {
+      id: i + 1,
+      seller_id: sellerId,
+      product_ids: list.map((x) => x.product_id),
+      status: 'CONFIRMED',
+      dispatch_by: new Date(at.getTime() + hours * 3600_000),
+      courier: null,
+      tracking_number: null,
+      timeline: [{ status: 'CONFIRMED', note: '', at }],
+    };
+  });
+}
+
+/** Orders confirmed before shipments existed get one Bookmart shipment. */
+function ensureShipments(order: Doc) {
+  if (order.shipments || !order.confirmed_at) return;
+  const status = SHIP_STEPS.includes(order.status) ? order.status : 'CANCELLED';
+  order.shipments = [
+    {
+      id: 1,
+      seller_id: null,
+      product_ids: order.items.map((i: Doc) => i.product_id),
+      status,
+      dispatch_by: null,
+      courier: order.courier ?? null,
+      tracking_number: order.tracking_number ?? null,
+      timeline: [{ status, note: '', at: order.confirmed_at }],
+    },
+  ];
+}
+
+function shipmentItems(order: Doc, shipment: Doc): Doc[] {
+  return order.items.filter((i: Doc) => shipment.product_ids.includes(i.product_id));
+}
+
+function setShipmentStatus(shipment: Doc, status: string, note = '', at = now()) {
+  shipment.status = status;
+  shipment.timeline.push({ status, note, at });
+  if (status === 'PACKED') shipment.packed_at = at;
+  if (status === 'SHIPPED') shipment.shipped_at = at;
+  if (status === 'DELIVERED') shipment.delivered_at = at;
+  if (status === 'CANCELLED') shipment.cancelled_at = at;
+}
+
+/**
+ * The order's status is the least advanced of its live shipments. Moves the order forward
+ * (one timeline entry per step) and returns true when it changed.
+ */
+function syncOrderFromShipments(order: Doc, at = now()): boolean {
+  const live = (order.shipments ?? []).filter((s: Doc) => s.status !== 'CANCELLED');
+  if (!live.length) return false;
+  const target = Math.min(...live.map((s: Doc) => SHIP_STEPS.indexOf(s.status)));
+  const current = SHIP_STEPS.indexOf(order.status);
+  if (current < 0 || target <= current) return false;
+  if (live.length === 1) {
+    order.courier = live[0].courier ?? order.courier ?? null;
+    order.tracking_number = live[0].tracking_number ?? order.tracking_number ?? null;
+  }
+  for (const step of SHIP_STEPS.slice(current + 1, target + 1)) applyStatus(order, step, '', at);
+  return true;
+}
+
+async function notifySellersOfOrder(order: Doc) {
+  for (const shipment of order.shipments ?? []) {
+    if (!shipment.seller_id) continue;
+    const seller = await (await col('sellers')).findOne({ _id: shipment.seller_id } as never);
+    if (!seller) continue;
+    const items = shipmentItems(order, shipment);
+    const copies = items.reduce((n, i) => n + i.quantity, 0);
+    await notifySeller(
+      seller,
+      'New order to pack 📦',
+      `Order ${order.order_number}: ${copies} ${copies === 1 ? 'book' : 'books'}. Dispatch by ${new Date(
+        shipment.dispatch_by
+      ).toLocaleString('en-IN', { dateStyle: 'medium', timeStyle: 'short' })}.`,
+      { order_id: order._id, seller_order: 1 }
+    );
+  }
+}
+
+/** Partial refund when a seller cancels their part of a paid order. */
+function refundShipment(order: Doc, shipment: Doc): number {
+  const amount = round2(
+    shipmentItems(order, shipment).reduce((s: number, i: Doc) => s + i.unit_price * i.quantity, 0)
+  );
+  shipment.refund_amount = amount;
+  order.refunded_amount = round2((order.refunded_amount ?? 0) + amount);
+  return amount;
 }
 
 /** Apply time-based changes: pending payments settling, unpaid orders expiring, demo tracking. */
@@ -809,20 +1055,43 @@ async function refreshOrder(order: Doc): Promise<Doc> {
     await saveOrder(order);
     return order;
   }
+  ensureShipments(order);
   if (
-    env.storeDemoTracking &&
     order.confirmed_at &&
     FULFILMENT_STEPS.includes(order.status) &&
     order.status !== 'DELIVERED'
   ) {
-    const confirmed = new Date(order.confirmed_at);
     let changed = false;
-    for (const step of FULFILMENT_STEPS.slice(FULFILMENT_STEPS.indexOf(order.status) + 1)) {
-      const at = addMinutes(confirmed, DEMO_STEP_MINUTES[step]);
-      if (at > t) break;
-      applyStatus(order, step, '', at);
-      changed = true;
+    if (env.storeDemoTracking) {
+      const confirmed = new Date(order.confirmed_at);
+      for (const shipment of order.shipments ?? []) {
+        if (shipment.status === 'CANCELLED' || shipment.status === 'DELIVERED') continue;
+        // Bookmart's own warehouse moves by itself; sellers pack and ship, then the courier
+        // (simulated) takes the parcel the rest of the way.
+        const plan: [string, Date][] = shipment.seller_id
+          ? shipment.shipped_at
+            ? [
+                ['OUT_FOR_DELIVERY', addMinutes(new Date(shipment.shipped_at), 20)],
+                ['DELIVERED', addMinutes(new Date(shipment.shipped_at), 50)],
+              ]
+            : []
+          : SHIP_STEPS.slice(1).map((step) => [
+              step,
+              addMinutes(confirmed, DEMO_STEP_MINUTES[step]),
+            ]);
+        for (const [step, at] of plan) {
+          if (SHIP_STEPS.indexOf(step as never) <= SHIP_STEPS.indexOf(shipment.status)) continue;
+          if (at > t) break;
+          if (step === 'SHIPPED' && !shipment.tracking_number) {
+            shipment.courier = 'Bookmart Express';
+            shipment.tracking_number = `BMX${String(order._id).padStart(8, '0')}`;
+          }
+          setShipmentStatus(shipment, step, '', at);
+          changed = true;
+        }
+      }
     }
+    if (syncOrderFromShipments(order)) changed = true;
     if (changed) {
       await saveOrder(order);
       await notifyStatus(order);
@@ -833,7 +1102,7 @@ async function refreshOrder(order: Doc): Promise<Doc> {
 
 function applyStatus(order: Doc, status: string, note: string, at = now()) {
   order.status = status;
-  if (status === 'SHIPPED' && !order.tracking_number) {
+  if (status === 'SHIPPED' && !order.tracking_number && !((order.shipments?.length ?? 0) > 1)) {
     order.courier = order.courier ?? 'Bookmart Express';
     order.tracking_number = `BMX${String(order._id).padStart(8, '0')}`;
   }
@@ -941,6 +1210,8 @@ async function createOrder(ctx: Ctx) {
     }
     if (quantity > MAX_QTY_PER_ITEM)
       problems.push(`"${book.title}": up to ${MAX_QTY_PER_ITEM} copies per order.`);
+    else if (quantity < (p.min_order_qty ?? 1))
+      problems.push(`"${book.title}": the minimum order is ${p.min_order_qty} copies.`);
     else if (p.stock < quantity)
       problems.push(
         p.stock ? `"${book.title}": only ${p.stock} left.` : `"${book.title}" is out of stock.`
@@ -953,11 +1224,23 @@ async function createOrder(ctx: Ctx) {
         .map((id: number) => authors.get(id)?.name)
         .filter(Boolean)
         .join(', '),
-      cover_url: book.cover_url || null,
+      cover_url: absoluteUrl(
+        ctx.origin,
+        (p.listing_type === 'USED' && (p.images ?? []).find((x: Doc) => x.type === 'FRONT')?.url) ||
+          book.cover_url ||
+          null
+      ),
       format: p.format,
       unit_price: p.price,
-      mrp: p.mrp,
+      mrp: p.listing_type === 'USED' ? p.price : p.mrp,
       quantity,
+      seller_id: p.seller_id ?? null,
+      listing_type: p.listing_type === 'USED' ? 'USED' : 'NEW',
+      condition: p.condition ?? 'NEW',
+      sku: p.sku ?? null,
+      dispatch_hours: p.seller_id ? Number(p.shipping?.dispatch_hours ?? 48) : null,
+      pickup_location_id: p.shipping?.pickup_location_id ?? null,
+      delivery_days: deliveryDaysFor(p),
     });
   }
   if (problems.length) {
@@ -994,7 +1277,7 @@ async function createOrder(ctx: Ctx) {
   };
   await (await col('orders')).insertOne(order as never);
   if (method === 'COD') await confirmOrder(order, false);
-  return json(orderOut(order), 201);
+  return json(await orderJson(order), 201);
 }
 
 // Test-mode payment gateway. The rules mirror common gateway test cards/handles so every
@@ -1097,7 +1380,7 @@ async function payOrder(ctx: Ctx) {
     await confirmOrder(order, false);
     return json({
       result: order.status === 'CONFIRMED' ? 'SUCCESS' : 'FAILED',
-      order: orderOut(order),
+      order: await orderJson(order),
     });
   }
   const details = readPaymentDetails(method, fields);
@@ -1140,7 +1423,7 @@ async function payOrder(ctx: Ctx) {
       : order.status === 'CANCELLED'
         ? 'FAILED'
         : result.status;
-  return json({ result: outcome, order: orderOut(order) });
+  return json({ result: outcome, order: await orderJson(order) });
 }
 
 async function paymentStatus(ctx: Ctx) {
@@ -1151,7 +1434,7 @@ async function paymentStatus(ctx: Ctx) {
       : order.status === 'PENDING_PAYMENT'
         ? 'PENDING'
         : 'SUCCESS';
-  return json({ result, order: orderOut(order) });
+  return json({ result, order: await orderJson(order) });
 }
 
 const ORDER_GROUPS: Record<string, string[]> = {
@@ -1190,17 +1473,17 @@ async function listOrders(ctx: Ctx) {
 }
 
 async function orderDetail(ctx: Ctx) {
-  return json(orderOut(await getOwnOrder(ctx)));
+  return json(await orderJson(await getOwnOrder(ctx)));
 }
 
 async function cancelOrder(ctx: Ctx) {
   const order = await getOwnOrder(ctx);
   const { fields } = await ctx.body();
-  if (!CANCELLABLE.includes(order.status)) {
+  if (!canBuyerCancel(order)) {
     throw badRequest(
       order.status === 'CANCELLED'
         ? 'This order is already cancelled.'
-        : 'This order has already shipped and can no longer be cancelled.'
+        : 'Part of this order has already shipped, so it can no longer be cancelled.'
     );
   }
   if (order.payment.pending_until)
@@ -1208,19 +1491,39 @@ async function cancelOrder(ctx: Ctx) {
       'A payment for this order is still being confirmed. Please try again in a moment.'
     );
   const stockTaken = ['CONFIRMED', 'PACKED'].includes(order.status);
-  if (stockTaken) await releaseStock(order.items);
+  const liveShipments = (order.shipments ?? []).filter((s: Doc) => s.status !== 'CANCELLED');
+  if (stockTaken) {
+    const liveIds = new Set(liveShipments.flatMap((s: Doc) => s.product_ids));
+    await releaseStock(
+      order.shipments ? order.items.filter((i: Doc) => liveIds.has(i.product_id)) : order.items
+    );
+  }
   const reason = trimmed(fields.reason).slice(0, 200) || 'Cancelled by you.';
+  for (const shipment of liveShipments) setShipmentStatus(shipment, 'CANCELLED', reason);
   order.status = 'CANCELLED';
   order.cancel_reason = reason;
   let note = reason;
   if (order.payment.status === 'SUCCESS') {
+    const due = round2(order.pricing.total - (order.refunded_amount ?? 0));
     order.payment.status = 'REFUNDED';
     order.payment.refunded_at = now();
-    note += ` Refund of ₹${order.pricing.total} started to your original payment method (3–5 working days).`;
+    order.refunded_amount = order.pricing.total;
+    note += ` Refund of ₹${due} started to your original payment method (3–5 working days).`;
   }
   order.timeline.push(timelineEntry('CANCELLED', note));
   await saveOrder(order);
-  return json(orderOut(order));
+  for (const shipment of liveShipments) {
+    if (!shipment.seller_id) continue;
+    const seller = await (await col('sellers')).findOne({ _id: shipment.seller_id } as never);
+    if (seller)
+      await notifySeller(
+        seller,
+        'Order cancelled by the buyer',
+        `Order ${order.order_number} was cancelled. Do not ship it; the stock is back in your offers.`,
+        { order_id: order._id, seller_order: 1 }
+      );
+  }
+  return json(await orderJson(order));
 }
 
 async function orderTracking(ctx: Ctx) {
@@ -1250,6 +1553,7 @@ async function orderTracking(ctx: Ctx) {
     delivered_at: iso(order.delivered_at),
     address: order.address,
     items_count: order.items.reduce((n: number, i: Doc) => n + i.quantity, 0),
+    shipments: (await orderJson(order)).shipments,
     steps,
     events: [...order.timeline].reverse().map((t: Doc) => ({
       status: t.status,
@@ -1273,6 +1577,374 @@ async function reorder(ctx: Ctx) {
     }
   }
   return json({ added, skipped, cart: await cartOut(ctx, order.user_id) });
+}
+
+// ── Seller orders (each seller packs and ships their own shipment) ──
+
+const SELLER_ORDER_GROUPS: Record<string, string[]> = {
+  to_pack: ['CONFIRMED'],
+  to_ship: ['PACKED'],
+  shipped: ['SHIPPED', 'OUT_FOR_DELIVERY'],
+  delivered: ['DELIVERED'],
+  cancelled: ['CANCELLED'],
+  all: [...SHIP_STEPS, 'CANCELLED'],
+};
+const PAYOUT_HOLD_DAYS = 7;
+
+/** Brings a seller's open orders up to date (demo courier steps). */
+async function refreshSellerOrders(sellerId: number) {
+  const open = await (
+    await col('orders')
+  )
+    .find({
+      shipments: {
+        $elemMatch: { seller_id: sellerId, status: { $in: ['SHIPPED', 'OUT_FOR_DELIVERY'] } },
+      },
+    } as never)
+    .limit(200)
+    .toArray();
+  for (const o of open) await refreshOrder(o);
+}
+
+function sellerShipmentOut(order: Doc, shipment: Doc, sellerId: number) {
+  const items = shipmentItems(order, shipment);
+  const gross = round2(items.reduce((sum, i) => sum + i.unit_price * i.quantity, 0));
+  const overdue =
+    ['CONFIRMED', 'PACKED'].includes(shipment.status) &&
+    shipment.dispatch_by &&
+    new Date(shipment.dispatch_by) < now();
+  return {
+    order_id: order._id,
+    order_number: order.order_number,
+    seller_id: sellerId,
+    shipment_id: shipment.id,
+    status: shipment.status,
+    status_label: STATUS_LABEL[shipment.status] ?? shipment.status,
+    placed_at: iso(order.created_at),
+    confirmed_at: iso(order.confirmed_at),
+    dispatch_by: iso(shipment.dispatch_by),
+    is_overdue: !!overdue,
+    payment_method: order.payment?.method,
+    payment_label:
+      order.payment?.method === 'COD' ? 'Cash on delivery (collected by courier)' : 'Prepaid',
+    buyer: {
+      name: order.address?.full_name ?? '',
+      phone: order.address?.phone ?? '',
+    },
+    address: order.address,
+    items: items.map((i) => ({
+      product_id: i.product_id,
+      title: i.title,
+      author: i.author,
+      cover_url: i.cover_url,
+      sku: i.sku ?? null,
+      condition_label: CONDITION_LABEL[i.condition ?? 'NEW'] ?? 'New',
+      listing_type: i.listing_type ?? 'NEW',
+      quantity: i.quantity,
+      unit_price: money(i.unit_price),
+      line_total: money(i.unit_price * i.quantity),
+    })),
+    items_count: items.reduce((n, i) => n + i.quantity, 0),
+    total: money(gross),
+    courier: shipment.courier ?? null,
+    tracking_number: shipment.tracking_number ?? null,
+    cancel_reason: shipment.cancel_reason ?? null,
+    timeline: (shipment.timeline ?? []).map((t: Doc) => ({
+      status: t.status,
+      label: STATUS_LABEL[t.status] ?? t.status,
+      note: t.note ?? '',
+      at: iso(t.at),
+    })),
+    can_pack: shipment.status === 'CONFIRMED',
+    can_ship: shipment.status === 'PACKED',
+    can_deliver: ['SHIPPED', 'OUT_FOR_DELIVERY'].includes(shipment.status),
+    can_cancel: ['CONFIRMED', 'PACKED'].includes(shipment.status),
+  };
+}
+
+async function listSellerOrders(ctx: Ctx) {
+  const { seller } = await requireSeller(ctx);
+  const group = trimmed(ctx.query.get('status')).toLowerCase() || 'all';
+  const statuses = SELLER_ORDER_GROUPS[group];
+  if (!statuses)
+    throw badRequest({ status: `Use one of: ${Object.keys(SELLER_ORDER_GROUPS).join(', ')}.` });
+  await refreshSellerOrders(seller._id);
+  const filter = {
+    shipments: { $elemMatch: { seller_id: seller._id, status: { $in: statuses } } },
+  };
+  const { page, size, skip } = pageParams(ctx);
+  const orders = await col('orders');
+  const sort: Record<string, 1 | -1> = ['to_pack', 'to_ship'].includes(group)
+    ? { confirmed_at: 1 }
+    : { created_at: -1 };
+  const [count, docs] = await Promise.all([
+    orders.countDocuments(filter as never),
+    orders
+      .find(filter as never)
+      .sort(sort)
+      .skip(skip)
+      .limit(size)
+      .toArray(),
+  ]);
+  const results = docs.map((o) =>
+    sellerShipmentOut(
+      o,
+      o.shipments.find((sh: Doc) => sh.seller_id === seller._id),
+      seller._id
+    )
+  );
+  return json(paginated(ctx, results, count, page, size));
+}
+
+async function getSellerShipment(ctx: Ctx, seller: Doc) {
+  const order = await (await col('orders')).findOne({ _id: Number(ctx.params.id) } as never);
+  const shipment = order?.shipments?.find((sh: Doc) => sh.seller_id === seller._id);
+  if (!order || !shipment) throw notFound('Order not found.');
+  await refreshOrder(order);
+  return { order, shipment: order.shipments.find((sh: Doc) => sh.seller_id === seller._id) };
+}
+
+async function sellerOrderDetail(ctx: Ctx) {
+  const { seller } = await requireSeller(ctx);
+  const { order, shipment } = await getSellerShipment(ctx, seller);
+  return json(sellerShipmentOut(order, shipment, seller._id));
+}
+
+async function sellerOrderAction(ctx: Ctx, action: 'pack' | 'ship' | 'deliver' | 'cancel') {
+  const { user, seller } = await requireSeller(ctx, { write: true });
+  const { order, shipment } = await getSellerShipment(ctx, seller);
+  const { fields } = await ctx.body();
+  const at = now();
+  if (order.status === 'CANCELLED' || shipment.status === 'CANCELLED')
+    throw badRequest('This order has been cancelled. Do not ship it.');
+  if (action === 'pack') {
+    if (shipment.status !== 'CONFIRMED') throw badRequest('This order is already packed.');
+    setShipmentStatus(shipment, 'PACKED', 'Packed by the seller.', at);
+  } else if (action === 'ship') {
+    if (shipment.status === 'CONFIRMED')
+      throw badRequest('Mark the order as packed before shipping it.');
+    if (shipment.status !== 'PACKED') throw badRequest('This order has already shipped.');
+    const courier = trimmed(fields.courier);
+    const tracking = trimmed(fields.tracking_number);
+    const errors: Record<string, string> = {};
+    if (courier.length < 2) errors.courier = 'Enter the courier name.';
+    if (!/^[A-Za-z0-9-]{5,40}$/.test(tracking))
+      errors.tracking_number = 'Enter the tracking / AWB number (5–40 letters or digits).';
+    if (fields.package_confirmed !== true)
+      errors.package_confirmed = 'Confirm the final package weight and size match the listing.';
+    if (Object.keys(errors).length) throw badRequest(errors);
+    shipment.courier = courier.slice(0, 60);
+    shipment.tracking_number = tracking;
+    setShipmentStatus(shipment, 'SHIPPED', `Shipped with ${shipment.courier} (${tracking}).`, at);
+  } else if (action === 'deliver') {
+    if (!['SHIPPED', 'OUT_FOR_DELIVERY'].includes(shipment.status))
+      throw badRequest('Only shipped orders can be marked delivered.');
+    setShipmentStatus(shipment, 'DELIVERED', 'Delivery confirmed by the seller.', at);
+  } else {
+    if (!['CONFIRMED', 'PACKED'].includes(shipment.status))
+      throw badRequest('Shipped orders cannot be cancelled.');
+    const reason = trimmed(fields.reason);
+    if (reason.length < 5)
+      throw badRequest({ reason: 'Tell the buyer why (at least 5 characters).' });
+    shipment.cancel_reason = reason.slice(0, 200);
+    setShipmentStatus(
+      shipment,
+      'CANCELLED',
+      `Cancelled by the seller: ${shipment.cancel_reason}`,
+      at
+    );
+    const live = order.shipments.filter((sh: Doc) => sh.status !== 'CANCELLED');
+    if (!live.length) {
+      // Nothing left to deliver: the whole order is cancelled and fully refunded.
+      order.status = 'CANCELLED';
+      order.cancel_reason = `The seller could not fulfil your order: ${shipment.cancel_reason}`;
+      let note = order.cancel_reason;
+      if (order.payment.status === 'SUCCESS') {
+        order.payment.status = 'REFUNDED';
+        order.payment.refunded_at = at;
+        order.refunded_amount = order.pricing.total;
+        note += ` Refund of ₹${order.pricing.total} started (3–5 working days).`;
+      }
+      order.timeline.push(timelineEntry('CANCELLED', note, at));
+    } else {
+      const amount = refundShipment(order, shipment);
+      const paid = order.payment.status === 'SUCCESS';
+      order.timeline.push(
+        timelineEntry(
+          order.status,
+          `${shipmentItems(order, shipment)
+            .map((i) => `"${i.title}"`)
+            .join(', ')} cancelled by the seller. ${
+            paid ? `Refund of ₹${amount} started.` : `₹${amount} less to pay on delivery.`
+          }`,
+          at
+        )
+      );
+    }
+    await notify({
+      userId: order.user_id,
+      type: 'ORDER_UPDATE',
+      title: 'Part of your order was cancelled',
+      body: `${seller.store_name} cancelled their items in order ${order.order_number}: ${shipment.cancel_reason}`,
+      data: { order_id: order._id },
+    });
+  }
+  const moved = syncOrderFromShipments(order, at);
+  await saveOrder(order);
+  if (moved) await notifyStatus(order);
+  for (const item of shipmentItems(order, shipment))
+    await audit({
+      listingId: item.product_id,
+      sellerId: seller._id,
+      actorId: user._id,
+      actorRole: 'SELLER',
+      action: `ORDER_${action.toUpperCase()}`,
+      note: order.order_number,
+    });
+  return json(sellerShipmentOut(order, shipment, seller._id));
+}
+
+export async function sellerOrderStats(sellerId: number) {
+  await refreshSellerOrders(sellerId);
+  const orders = await (
+    await col('orders')
+  )
+    .find({ 'shipments.seller_id': sellerId } as never)
+    .project({ shipments: 1, items: 1, confirmed_at: 1 })
+    .toArray();
+  const stats = {
+    to_pack: 0,
+    to_ship: 0,
+    in_transit: 0,
+    delivered: 0,
+    cancelled: 0,
+    overdue: 0,
+    sales_total: '0.00',
+    pending_total: '0.00',
+  };
+  let sales = 0;
+  let pending = 0;
+  const t = now();
+  for (const o of orders) {
+    const sh = o.shipments.find((x: Doc) => x.seller_id === sellerId);
+    const gross = shipmentItems(o, sh).reduce(
+      (sum: number, i: Doc) => sum + i.unit_price * i.quantity,
+      0
+    );
+    if (sh.status === 'CONFIRMED') stats.to_pack++;
+    else if (sh.status === 'PACKED') stats.to_ship++;
+    else if (['SHIPPED', 'OUT_FOR_DELIVERY'].includes(sh.status)) stats.in_transit++;
+    else if (sh.status === 'DELIVERED') stats.delivered++;
+    else if (sh.status === 'CANCELLED') stats.cancelled++;
+    if (
+      ['CONFIRMED', 'PACKED'].includes(sh.status) &&
+      sh.dispatch_by &&
+      new Date(sh.dispatch_by) < t
+    )
+      stats.overdue++;
+    if (sh.status === 'DELIVERED') sales += gross;
+    else if (sh.status !== 'CANCELLED') pending += gross;
+  }
+  stats.sales_total = money(sales)!;
+  stats.pending_total = money(pending)!;
+  return stats;
+}
+
+async function sellerEarnings(ctx: Ctx) {
+  const { seller } = await requireSeller(ctx);
+  await refreshSellerOrders(seller._id);
+  const fee = env.storeSellerFeePercent;
+  const orders = await (
+    await col('orders')
+  )
+    .find({ 'shipments.seller_id': seller._id } as never)
+    .sort({ created_at: -1 })
+    .limit(300)
+    .toArray();
+  const t = now();
+  let available = 0;
+  let onHold = 0;
+  let inProgress = 0;
+  const lines = [];
+  for (const o of orders) {
+    const sh = o.shipments.find((x: Doc) => x.seller_id === seller._id);
+    if (sh.status === 'CANCELLED') continue;
+    const gross = round2(
+      shipmentItems(o, sh).reduce((sum: number, i: Doc) => sum + i.unit_price * i.quantity, 0)
+    );
+    const feeAmount = round2((gross * fee) / 100);
+    const net = round2(gross - feeAmount);
+    let state: 'IN_PROGRESS' | 'ON_HOLD' | 'AVAILABLE' = 'IN_PROGRESS';
+    let releaseAt: Date | null = null;
+    if (sh.status === 'DELIVERED') {
+      releaseAt = new Date(
+        new Date(sh.delivered_at ?? o.updated_at).getTime() + PAYOUT_HOLD_DAYS * 86_400_000
+      );
+      state = releaseAt <= t ? 'AVAILABLE' : 'ON_HOLD';
+    }
+    if (state === 'AVAILABLE') available += net;
+    else if (state === 'ON_HOLD') onHold += net;
+    else inProgress += net;
+    lines.push({
+      order_id: o._id,
+      order_number: o.order_number,
+      status: sh.status,
+      status_label: STATUS_LABEL[sh.status],
+      gross: money(gross),
+      fee: money(feeAmount),
+      net: money(net),
+      state,
+      release_at: iso(releaseAt),
+      date: iso(o.confirmed_at ?? o.created_at),
+    });
+  }
+  return json({
+    fee_percent: fee,
+    hold_days: PAYOUT_HOLD_DAYS,
+    available: money(available),
+    on_hold: money(onHold),
+    in_progress: money(inProgress),
+    has_payout_method: !!seller.payout,
+    lines,
+  });
+}
+
+/** Public store page of a seller. */
+async function sellerStorefront(ctx: Ctx) {
+  const seller = await (await col('sellers')).findOne({ slug: ctx.params.slug } as never);
+  if (!seller || seller.status === 'SUSPENDED') throw notFound('Store not found.');
+  const products = await col('store_products');
+  const filter = { seller_id: seller._id, is_active: true };
+  const { page, size, skip } = pageParams(ctx);
+  const [count, docs, soldAgg] = await Promise.all([
+    products.countDocuments(filter as never),
+    products
+      .find(filter as never)
+      .sort({ sold_count: -1, _id: -1 })
+      .skip(skip)
+      .limit(size)
+      .toArray(),
+    products
+      .aggregate([
+        { $match: { seller_id: seller._id } },
+        { $group: { _id: null, n: { $sum: '$sold_count' } } },
+      ])
+      .toArray(),
+  ]);
+  return json({
+    seller: {
+      id: seller._id,
+      name: seller.store_name,
+      slug: seller.slug,
+      description: seller.description ?? '',
+      joined_at: iso(seller.created_at),
+      city: (seller.pickup_locations ?? []).find((p: Doc) => p.is_default)?.city ?? '',
+      books_sold: soldAgg[0]?.n ?? 0,
+      active_listings: count,
+      trusted: seller.trust_level === 'TRUSTED',
+    },
+    products: paginated(ctx, await productsOut(ctx, docs, ctx.userId), count, page, size),
+  });
 }
 
 // ── Book requests ──────────────────────────────────────────
@@ -1514,7 +2186,7 @@ async function adminCreateProduct(ctx: Ctx) {
     throw badRequest({ book_id: 'Book not found.' });
   }
   const products = await col('store_products');
-  if (await products.findOne({ book_id: bookId } as never))
+  if (await products.findOne({ book_id: bookId, seller_id: null } as never))
     throw badRequest({ book_id: 'This book is already in the store. Update it instead.' });
   const doc = withDiscount({
     _id: await nextId('store_products'),
@@ -1534,6 +2206,8 @@ async function adminCreateProduct(ctx: Ctx) {
 async function adminUpdateProduct(ctx: Ctx) {
   await requireAdmin(ctx);
   const product = await getProduct(Number(ctx.params.id), false);
+  if (product.seller_id)
+    throw badRequest('This is a seller offer. Review it through /store/admin/reviews instead.');
   const { fields } = await ctx.body();
   const updates = readProductFields(fields, true);
   const merged = withDiscount({ ...product, ...updates, updated_at: now() });
@@ -1554,15 +2228,7 @@ async function adminListOrders(ctx: Ctx) {
     orders.countDocuments(filter),
     orders.find(filter).sort({ created_at: -1 }).skip(skip).limit(size).toArray(),
   ]);
-  return json(
-    paginated(
-      ctx,
-      docs.map((o) => orderOut(o)),
-      count,
-      page,
-      size
-    )
-  );
+  return json(paginated(ctx, await Promise.all(docs.map((o) => orderJson(o))), count, page, size));
 }
 
 async function adminUpdateOrderStatus(ctx: Ctx) {
@@ -1581,10 +2247,16 @@ async function adminUpdateOrderStatus(ctx: Ctx) {
   if (trimmed(fields.courier)) order.courier = trimmed(fields.courier).slice(0, 60);
   if (trimmed(fields.tracking_number))
     order.tracking_number = trimmed(fields.tracking_number).slice(0, 60);
+  ensureShipments(order);
+  for (const shipment of order.shipments ?? []) {
+    if (shipment.status === 'CANCELLED') continue;
+    for (const step of SHIP_STEPS.slice(SHIP_STEPS.indexOf(shipment.status) + 1, to + 1))
+      setShipmentStatus(shipment, step, 'Updated by Bookmart.');
+  }
   applyStatus(order, status, trimmed(fields.note).slice(0, 200));
   await saveOrder(order);
   await notifyStatus(order);
-  return json(orderOut(order));
+  return json(await orderJson(order));
 }
 
 async function adminUpdateBookRequest(ctx: Ctx) {
@@ -1879,4 +2551,13 @@ export const storeRoutes: Route[] = [
   ['GET', '/store/admin/orders', adminListOrders],
   ['PATCH', '/store/admin/orders/:id/status', adminUpdateOrderStatus],
   ['PATCH', '/store/admin/book-requests/:id', adminUpdateBookRequest],
+
+  ['GET', '/store/sellers/:slug', sellerStorefront],
+  ['GET', '/store/seller/orders', listSellerOrders],
+  ['GET', '/store/seller/orders/:id', sellerOrderDetail],
+  ['POST', '/store/seller/orders/:id/pack', (ctx) => sellerOrderAction(ctx, 'pack')],
+  ['POST', '/store/seller/orders/:id/ship', (ctx) => sellerOrderAction(ctx, 'ship')],
+  ['POST', '/store/seller/orders/:id/deliver', (ctx) => sellerOrderAction(ctx, 'deliver')],
+  ['POST', '/store/seller/orders/:id/cancel', (ctx) => sellerOrderAction(ctx, 'cancel')],
+  ['GET', '/store/seller/earnings', sellerEarnings],
 ];

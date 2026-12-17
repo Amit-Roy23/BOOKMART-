@@ -15,9 +15,25 @@ export interface StoreProduct {
   language: string;
   pages: number | null;
   genres: { id: number; name: string; slug: string }[];
-  format: "PAPERBACK" | "HARDCOVER";
+  format: string;
+  format_label?: string;
+  subtitle?: string;
+  edition?: string;
+  publication_year?: number | null;
+  listing_type?: "NEW" | "USED";
+  condition?: string;
+  condition_label?: string;
+  defects?: { code: string; label: string }[];
+  defect_description?: string;
+  images?: { type: string; label: string; url: string }[];
+  /** id/slug are null for Bookmart's own stock. */
+  seller?: { id: number | null; name: string; slug: string | null };
+  dispatch_label?: string | null;
+  min_order_qty?: number;
   price: string;
-  mrp: string;
+  /** Null for used books (they show original_price instead). */
+  mrp: string | null;
+  original_price?: string | null;
   discount_percentage: number;
   stock: number;
   in_stock: boolean;
@@ -27,6 +43,7 @@ export interface StoreProduct {
   in_cart_quantity: number;
   delivery_days: number;
   related?: StoreProduct[];
+  other_offers?: StoreProduct[];
 }
 
 export interface Paginated<T> {
@@ -139,6 +156,28 @@ export interface OrderItem {
   mrp: string;
   quantity: number;
   line_total: string;
+  seller_id?: number | null;
+  seller_name?: string;
+  listing_type?: "NEW" | "USED";
+  condition_label?: string;
+  cancelled?: boolean;
+}
+
+/** One seller's part of an order; each ships separately. */
+export interface Shipment {
+  id: number;
+  seller: { id: number | null; name: string; slug: string | null };
+  status: string;
+  status_label: string;
+  product_ids: number[];
+  items_count: number;
+  courier: string | null;
+  tracking_number: string | null;
+  dispatch_by: string | null;
+  shipped_at: string | null;
+  delivered_at: string | null;
+  cancel_reason: string | null;
+  refund_amount: string | null;
 }
 
 export interface Order extends OrderSummary {
@@ -160,6 +199,8 @@ export interface Order extends OrderSummary {
   cancel_reason: string | null;
   courier: string | null;
   tracking_number: string | null;
+  shipments?: Shipment[];
+  refunded_amount?: string;
   timeline: { status: string; label: string; note: string; at: string }[];
 }
 

@@ -8,7 +8,7 @@ const nextConfig: NextConfig = {
   turbopack: { root: path.resolve(__dirname) },
   // The API is called with trailing slashes (/api/v1/auth/login/); don't redirect them.
   skipTrailingSlashRedirect: true,
-  serverExternalPackages: ['mongodb'],
+  serverExternalPackages: ['mongodb', 'exceljs'],
   reactCompiler: true,
   allowedDevOrigins: [
     'localhost',

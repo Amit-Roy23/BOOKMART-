@@ -183,6 +183,7 @@ export default function RootLayout() {
               <Stack.Screen name="(store)" options={{ animation: "fade", animationDuration: 220 }} />
               <Stack.Screen name="(screens)" />
               <Stack.Screen name="(store-screens)" />
+              <Stack.Screen name="(seller)" />
             </Stack>
             <ModeTransitionHost />
           </PaperProvider>

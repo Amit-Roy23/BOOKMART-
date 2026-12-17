@@ -140,12 +140,37 @@ async function setupDatabase(db: Db): Promise<void> {
     db.collection('tags').createIndex({ slug: 1 }, { unique: true }),
     db.collection('otps').createIndex({ expires_at: 1 }, { expireAfterSeconds: 0 }),
     db.collection('revoked_tokens').createIndex({ expires_at: 1 }, { expireAfterSeconds: 0 }),
-    db.collection('store_products').createIndex({ book_id: 1 }, { unique: true }),
     db.collection('store_products').createIndex({ is_active: 1, sold_count: -1 }),
+    db.collection('store_products').createIndex({ seller_id: 1, state: 1, updated_at: -1 }),
+    db.collection('store_products').createIndex(
+      { seller_id: 1, sku_lower: 1 },
+      {
+        unique: true,
+        partialFilterExpression: { seller_id: { $type: 'number' }, sku_lower: { $type: 'string' } },
+      }
+    ),
+    db.collection('sellers').createIndex({ user_id: 1 }, { unique: true }),
+    db.collection('sellers').createIndex({ slug: 1 }, { unique: true }),
+    db.collection('sellers').createIndex({ store_name_lower: 1 }, { unique: true }),
+    db.collection('verification_requests').createIndex({ status: 1, created_at: 1 }),
+    db.collection('verification_requests').createIndex({ listing_id: 1, status: 1 }),
+    db.collection('listing_audit_logs').createIndex({ listing_id: 1, at: -1 }),
+    db.collection('seller_documents').createIndex({ seller_id: 1, created_at: -1 }),
+    db.collection('bulk_upload_jobs').createIndex({ seller_id: 1, created_at: -1 }),
+    db.collection('orders').createIndex({ 'shipments.seller_id': 1, created_at: -1 }),
     db.collection('orders').createIndex({ user_id: 1, created_at: -1 }),
     db.collection('orders').createIndex({ status: 1 }),
     db.collection('book_requests').createIndex({ user_id: 1, status: 1 }),
   ]);
+
+  // Store offers used to be one per book; seller offers allow many offers per edition.
+  const offerIndexes = await db
+    .collection('store_products')
+    .indexes()
+    .catch(() => []);
+  if (offerIndexes.some((i) => i.name === 'book_id_1' && i.unique))
+    await db.collection('store_products').dropIndex('book_id_1');
+  await db.collection('store_products').createIndex({ book_id: 1, is_active: 1 });
 
   // Seed the eight fixed categories and the boost plans the first time.
   const genres = db.collection<Doc>('genres');

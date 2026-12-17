@@ -5,7 +5,8 @@ type NotificationType =
   | 'BUYER_INTEREST'
   | 'NEW_LISTING'
   | 'ORDER_UPDATE'
-  | 'BOOK_AVAILABLE';
+  | 'BOOK_AVAILABLE'
+  | 'SELLER_UPDATE';
 
 /** Saves an in-app notification and sends an Expo push to the user's devices (best effort). */
 export async function notify(input: {

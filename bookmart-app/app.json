@@ -30,10 +30,7 @@
         "monochromeImage": "./assets/android-icon-monochrome.png"
       },
       "predictiveBackGestureEnabled": false,
-      "permissions": [
-        "android.permission.ACCESS_COARSE_LOCATION",
-        "android.permission.ACCESS_FINE_LOCATION"
-      ],
+      "permissions": ["android.permission.ACCESS_COARSE_LOCATION", "android.permission.ACCESS_FINE_LOCATION"],
       "googleServicesFile": "./google-services.json"
     },
     "web": {
@@ -53,7 +50,14 @@
       "expo-status-bar",
       "expo-secure-store",
       "expo-splash-screen",
-      "@react-native-community/datetimepicker"
+      "@react-native-community/datetimepicker",
+      [
+        "expo-camera",
+        {
+          "cameraPermission": "Allow Bookmart to use the camera to scan book barcodes (ISBN) and photograph books you sell.",
+          "recordAudioAndroid": false
+        }
+      ]
     ],
     "extra": {
       "router": {},

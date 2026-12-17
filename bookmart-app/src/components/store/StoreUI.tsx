@@ -106,12 +106,12 @@ export const PriceRow = memo(
     size = "md",
   }: {
     price: string | number;
-    mrp?: string | number;
+    mrp?: string | number | null;
     discount?: number;
     size?: "sm" | "md" | "lg";
   }) => {
     const priceSize = size === "lg" ? rem(1.6) : size === "md" ? rem(1.05) : rem(0.9);
-    const showMrp = mrp !== undefined && Number(mrp) > Number(price);
+    const showMrp = mrp != null && Number(mrp) > Number(price);
     return (
       <View style={ui.priceRow}>
         <Text style={[ui.price, { fontSize: priceSize }]}>{formatINR(price)}</Text>
@@ -129,30 +129,53 @@ export const PriceRow = memo(
 export const openProduct = (id: number) =>
   router.push({ pathname: "/(store-screens)/StoreProduct", params: { id: String(id) } });
 
-export const ProductCard = memo(({ product, width = rem(9) }: { product: StoreProduct; width?: number }) => (
-  <TouchableOpacity activeOpacity={0.85} onPress={() => openProduct(product.id)} style={[ui.productCard, { width }]}>
-    <View>
-      <BookCover uri={product.cover_url} title={product.title} width={width - 16} height={(width - 16) * 1.45} />
-      {product.discount_percentage > 0 && (
-        <View style={ui.discountBadge}>
-          <Text style={ui.discountBadgeText}>{product.discount_percentage}% OFF</Text>
+export const ProductCard = memo(({ product, width = rem(9.25) }: { product: StoreProduct; width?: number }) => {
+  const coverW = width - 20;
+  const rating = product.rating ? Number(product.rating) : 0;
+  return (
+    <TouchableOpacity activeOpacity={0.85} onPress={() => openProduct(product.id)} style={[ui.productCard, { width }]}>
+      <View style={ui.coverStage}>
+        <View style={ui.coverShadow}>
+          <BookCover uri={product.cover_url} title={product.title} width={coverW} height={coverW * 1.42} radius={8} />
         </View>
-      )}
-      {!product.in_stock && (
-        <View style={ui.soldOutOverlay}>
-          <Text style={ui.soldOutText}>Out of stock</Text>
+        {product.discount_percentage > 0 && (
+          <View style={ui.discountBadge}>
+            <Text style={ui.discountBadgeText}>{product.discount_percentage}% OFF</Text>
+          </View>
+        )}
+        {product.in_cart_quantity > 0 && (
+          <View style={ui.inCartBadge}>
+            <Ionicons name="bag-check" size={12} color={COLORS.white} />
+          </View>
+        )}
+        {!product.in_stock && (
+          <View style={ui.soldOutOverlay}>
+            <Text style={ui.soldOutText}>Out of stock</Text>
+          </View>
+        )}
+      </View>
+      <View style={ui.productBody}>
+        <Text numberOfLines={2} style={ui.productTitle}>
+          {product.title}
+        </Text>
+        <Text numberOfLines={1} style={ui.productAuthor}>
+          {product.author || "Unknown author"}
+        </Text>
+        {rating > 0 && (
+          <View style={ui.ratingRow}>
+            <Ionicons name="star" size={11} color="#F5A524" />
+            <Text style={ui.ratingText}>{rating.toFixed(1)}</Text>
+            {product.sold_count > 0 && <Text style={ui.soldText}>· {product.sold_count} sold</Text>}
+          </View>
+        )}
+        <View style={{ marginTop: "auto", paddingTop: 4 }}>
+          <PriceRow price={product.price} mrp={product.mrp} size="sm" />
+          {product.in_stock && product.low_stock && <Text style={ui.lowStockSmall}>Only {product.stock} left</Text>}
         </View>
-      )}
-    </View>
-    <Text numberOfLines={2} style={ui.productTitle}>
-      {product.title}
-    </Text>
-    <Text numberOfLines={1} style={ui.productAuthor}>
-      {product.author || "Unknown author"}
-    </Text>
-    <PriceRow price={product.price} mrp={product.mrp} size="sm" />
-  </TouchableOpacity>
-));
+      </View>
+    </TouchableOpacity>
+  );
+});
 
 export const ProductListItem = memo(({ product, right }: { product: StoreProduct; right?: React.ReactNode }) => (
   <TouchableOpacity activeOpacity={0.85} onPress={() => openProduct(product.id)} style={ui.listItem}>
@@ -182,15 +205,26 @@ export const ProductListItem = memo(({ product, right }: { product: StoreProduct
 // ── Sections & cards ──────────────────────────────────────
 
 export const SectionHeader = memo(
-  ({ title, subtitle, onSeeAll }: { title: string; subtitle?: string; onSeeAll?: () => void }) => (
-    <View style={ui.sectionHeader}>
+  ({
+    title,
+    subtitle,
+    onSeeAll,
+    style,
+  }: {
+    title: string;
+    subtitle?: string;
+    onSeeAll?: () => void;
+    style?: ViewStyle;
+  }) => (
+    <View style={[ui.sectionHeader, style]}>
       <View style={{ flex: 1 }}>
         <Text style={ui.sectionTitle}>{title}</Text>
         {!!subtitle && <Text style={ui.sectionSubtitle}>{subtitle}</Text>}
       </View>
       {onSeeAll && (
-        <TouchableOpacity onPress={onSeeAll} hitSlop={10}>
+        <TouchableOpacity onPress={onSeeAll} hitSlop={10} style={ui.seeAllRow}>
           <Text style={ui.seeAll}>See all</Text>
+          <Ionicons name="chevron-forward" size={14} color={COLORS.primary} />
         </TouchableOpacity>
       )}
     </View>
@@ -420,23 +454,70 @@ export const ui = StyleSheet.create({
   },
   discount: { fontFamily: FONTS.manrope.bold, fontSize: rem(0.78), color: COLORS.green },
 
-  productCard: { backgroundColor: COLORS.white, borderRadius: 16, padding: 8, gap: 4 },
-  productTitle: { fontFamily: FONTS.montserrat.semibold, fontSize: rem(0.85), color: COLORS.black, marginTop: 4 },
-  productAuthor: { fontFamily: FONTS.manrope.regular, fontSize: rem(0.75), color: COLORS.textMuted },
+  productCard: {
+    backgroundColor: COLORS.white,
+    borderRadius: 16,
+    overflow: "hidden",
+    borderWidth: 1,
+    borderColor: "rgba(0, 128, 128, 0.08)",
+  },
+  coverStage: {
+    backgroundColor: "#F2F7F7",
+    alignItems: "center",
+    paddingTop: 12,
+    paddingBottom: 10,
+    paddingHorizontal: 10,
+  },
+  coverShadow: {
+    borderRadius: 8,
+    backgroundColor: COLORS.white,
+    shadowColor: "#00363A",
+    shadowOffset: { width: 0, height: 6 },
+    shadowOpacity: 0.18,
+    shadowRadius: 8,
+    elevation: 5,
+  },
+  productBody: { flex: 1, paddingHorizontal: 10, paddingTop: 8, paddingBottom: 10, gap: 2, minHeight: rem(6.4) },
+  productTitle: {
+    fontFamily: FONTS.montserrat.semibold,
+    fontSize: rem(0.82),
+    lineHeight: rem(1.08),
+    color: COLORS.black,
+  },
+  productAuthor: { fontFamily: FONTS.manrope.regular, fontSize: rem(0.72), color: COLORS.textMuted },
+  ratingRow: { flexDirection: "row", alignItems: "center", gap: 3, marginTop: 2 },
+  ratingText: { fontFamily: FONTS.manrope.bold, fontSize: rem(0.68), color: COLORS.text },
+  soldText: { fontFamily: FONTS.manrope.medium, fontSize: rem(0.65), color: COLORS.textMuted },
+  lowStockSmall: { fontFamily: FONTS.manrope.semibold, fontSize: rem(0.62), color: "#B7791F", marginTop: 2 },
   discountBadge: {
     position: "absolute",
-    top: 6,
-    left: 6,
+    top: 0,
+    left: 0,
     backgroundColor: COLORS.green,
-    borderRadius: 6,
-    paddingHorizontal: 6,
-    paddingVertical: 2,
+    borderBottomRightRadius: 10,
+    paddingHorizontal: 8,
+    paddingVertical: 3,
   },
-  discountBadgeText: { color: COLORS.white, fontFamily: FONTS.manrope.bold, fontSize: rem(0.62) },
+  discountBadgeText: {
+    color: COLORS.white,
+    fontFamily: FONTS.montserrat.bold,
+    fontSize: rem(0.58),
+    letterSpacing: 0.3,
+  },
+  inCartBadge: {
+    position: "absolute",
+    top: 6,
+    right: 6,
+    width: 22,
+    height: 22,
+    borderRadius: 11,
+    backgroundColor: COLORS.primary,
+    alignItems: "center",
+    justifyContent: "center",
+  },
   soldOutOverlay: {
     ...StyleSheet.absoluteFill,
     backgroundColor: "rgba(255,255,255,0.7)",
-    borderRadius: 10,
     alignItems: "center",
     justifyContent: "center",
   },
@@ -459,8 +540,9 @@ export const ui = StyleSheet.create({
     marginBottom: SPACING.sm + 4,
     paddingHorizontal: SPACING.md,
   },
-  sectionTitle: { fontFamily: FONTS.montserrat.bold, fontSize: rem(1.05), color: COLORS.black },
+  sectionTitle: { fontFamily: FONTS.montserrat.bold, fontSize: rem(1.05), color: COLORS.black, letterSpacing: -0.2 },
   sectionSubtitle: { fontFamily: FONTS.manrope.regular, fontSize: rem(0.75), color: COLORS.textMuted, marginTop: 2 },
+  seeAllRow: { flexDirection: "row", alignItems: "center", gap: 2 },
   seeAll: { fontFamily: FONTS.montserrat.semibold, fontSize: rem(0.8), color: COLORS.primary },
 
   card: { backgroundColor: COLORS.white, borderRadius: 18, padding: SPACING.md, gap: SPACING.sm },

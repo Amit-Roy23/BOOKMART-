@@ -18,6 +18,8 @@ export interface PromoBannerItem {
   subtitle: string;
   cta: string;
   bookImageUri: string;
+  /** Optional small label shown on the top-left of the card (e.g. "FREE DELIVERY"). */
+  tag?: string;
 }
 
 const DEFAULT_BANNERS: PromoBannerItem[] = [
@@ -71,6 +73,12 @@ const PromoCard: React.FC<PromoCardProps> = memo(({ item, onCtaPress }) => {
         colors={["transparent", "rgba(255, 255, 255, 0.75)", "rgba(255, 255, 255, 0.98)"]}
         style={styles.cardOverlay}
       />
+
+      {!!item.tag && (
+        <View style={styles.tag}>
+          <Text style={styles.tagText}>{item.tag}</Text>
+        </View>
+      )}
 
       {/* Bottom overlay text contents */}
       <View style={styles.cardContent}>
@@ -300,6 +308,21 @@ const styles = StyleSheet.create({
   },
   textContainer: {
     flex: 1,
+  },
+  tag: {
+    position: "absolute",
+    top: SPACING.sm + 4,
+    left: SPACING.sm + 4,
+    backgroundColor: COLORS.primary,
+    borderRadius: rem(0.375),
+    paddingHorizontal: rem(0.5),
+    paddingVertical: rem(0.2),
+  },
+  tagText: {
+    fontSize: rem(0.5625),
+    fontFamily: FONTS.montserrat.bold,
+    color: COLORS.white,
+    letterSpacing: 0.6,
   },
   cardTitle: {
     fontSize: rem(0.9375),

@@ -116,7 +116,7 @@ export default function CheckoutScreen() {
           author: p!.author,
           cover_url: p!.cover_url,
           price: Number(p!.price),
-          mrp: Number(p!.mrp),
+          mrp: Number(p!.mrp ?? p!.price),
           quantity: p!.quantity,
         }));
     }
@@ -128,7 +128,7 @@ export default function CheckoutScreen() {
         author: l.product.author,
         cover_url: l.product.cover_url,
         price: Number(l.product.price),
-        mrp: Number(l.product.mrp),
+        mrp: Number(l.product.mrp ?? l.product.price),
         quantity: l.quantity,
       }));
   }, [buyNowItems, productQueries, cartQuery.data]);
