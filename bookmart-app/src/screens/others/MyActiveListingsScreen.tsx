@@ -16,6 +16,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 type NavigationProp = any;
 
 import { api } from "@/api/clients";
+import { STORE_KEYS, storeApi } from "@/api/store";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ActivityIndicator, Alert } from "react-native";
 
@@ -24,6 +25,13 @@ export default function MyActiveListingsScreen() {
   const navigation = useNavigation<NavigationProp>();
   const queryClient = useQueryClient();
   const [activeFilter, setActiveFilter] = useState("All");
+  // Paid boosts stay hidden until they go through Google Play Billing.
+  const { data: storeConfig } = useQuery({
+    queryKey: STORE_KEYS.config,
+    queryFn: storeApi.config,
+    staleTime: 5 * 60_000,
+  });
+  const boostsEnabled = storeConfig?.boosts_enabled === true;
 
   const { data: userProfile } = useQuery({
     queryKey: ["userProfile"],
@@ -281,7 +289,9 @@ export default function MyActiveListingsScreen() {
             </View>
           }
           ListFooterComponent={
-            myListings.length > 0 ? <View style={styles.footerSpacing}>{renderPromoCard()}</View> : undefined
+            myListings.length > 0 && boostsEnabled ? (
+              <View style={styles.footerSpacing}>{renderPromoCard()}</View>
+            ) : undefined
           }
           onRefresh={refetch}
           refreshing={isLoading}

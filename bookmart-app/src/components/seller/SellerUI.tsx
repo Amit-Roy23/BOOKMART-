@@ -64,11 +64,7 @@ export function pickImage(): Promise<PickedFile | null> {
       resolve(r.canceled ? null : toPicked(r.assets[0]));
     };
     const fromLibrary = async () => {
-      const perm = await ImagePicker.requestMediaLibraryPermissionsAsync();
-      if (!perm.granted) {
-        Alert.alert("Photo access needed", "Allow photo access in Settings to choose photos.");
-        return resolve(null);
-      }
+      // The system photo picker needs no storage permission.
       const r = await ImagePicker.launchImageLibraryAsync({ quality: 0.75, mediaTypes: ["images"] });
       resolve(r.canceled ? null : toPicked(r.assets[0]));
     };

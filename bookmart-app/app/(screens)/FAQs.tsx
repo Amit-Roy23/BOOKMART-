@@ -1,11 +1,6 @@
-import { SafeAreaView } from "react-native-safe-area-context";
 import React from "react";
-import FAQsScreen from "@/screens/others/FAQsScreen";
+import InfoScreen from "@/screens/others/InfoScreen";
 
 export default function FAQsRoute() {
-  return (
-    <SafeAreaView style={{ flex: 1 }}>
-      <FAQsScreen />
-    </SafeAreaView>
-  );
+  return <InfoScreen slug="faqs" />;
 }

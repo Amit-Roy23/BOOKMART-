@@ -50,6 +50,7 @@ const MAX_PAYMENT_ATTEMPTS = 5;
 const PENDING_RESOLVES_AFTER_SEC = 20;
 const DELIVERY_DAYS = 5;
 const COD_LIMIT = 5000;
+const ONLINE_OFF = 'Online payment is not available yet. Please choose cash on delivery.';
 /** Demo tracking: minutes after confirmation at which each step is reached. */
 const DEMO_STEP_MINUTES: Record<string, number> = {
   PACKED: 2,
@@ -349,6 +350,16 @@ async function productDetail(ctx: Ctx) {
     ...out,
     related: await productsOut(ctx, related, ctx.userId),
     other_offers: await productsOut(ctx, others, ctx.userId),
+  });
+}
+
+/** What checkout can offer: online methods only while the test gateway is switched on. */
+async function storeConfig() {
+  return json({
+    payment_methods: env.storeTestPayments ? [...PAYMENT_METHODS] : ['COD'],
+    test_payments: env.storeTestPayments,
+    boosts_enabled: env.boostsEnabled,
+    cod_limit: money(COD_LIMIT),
   });
 }
 
@@ -1252,6 +1263,7 @@ async function createOrder(ctx: Ctx) {
   const totals = pricing(
     items.map((i) => ({ price: i.unit_price, mrp: i.mrp, quantity: i.quantity }))
   );
+  if (method !== 'COD' && !env.storeTestPayments) throw badRequest({ payment_method: ONLINE_OFF });
   if (method === 'COD' && totals.total > COD_LIMIT) {
     throw badRequest({
       payment_method: `Cash on delivery is available for orders up to ₹${COD_LIMIT}.`,
@@ -1383,6 +1395,7 @@ async function payOrder(ctx: Ctx) {
       order: await orderJson(order),
     });
   }
+  if (!env.storeTestPayments) throw badRequest({ payment_method: ONLINE_OFF });
   const details = readPaymentDetails(method, fields);
   const result = chargeTestGateway(method, details);
   const attempt = {
@@ -1912,7 +1925,7 @@ async function sellerEarnings(ctx: Ctx) {
 /** Public store page of a seller. */
 async function sellerStorefront(ctx: Ctx) {
   const seller = await (await col('sellers')).findOne({ slug: ctx.params.slug } as never);
-  if (!seller || seller.status === 'SUSPENDED') throw notFound('Store not found.');
+  if (!seller || seller.status !== 'ACTIVE') throw notFound('Store not found.');
   const products = await col('store_products');
   const filter = { seller_id: seller._id, is_active: true };
   const { page, size, skip } = pageParams(ctx);
@@ -2518,6 +2531,7 @@ async function ensureDemoProducts(): Promise<void> {
 
 export const storeRoutes: Route[] = [
   ['GET', '/store/home', storeHome],
+  ['GET', '/store/config', storeConfig],
   ['GET', '/store/products', listProducts],
   ['GET', '/store/products/:id', productDetail],
 

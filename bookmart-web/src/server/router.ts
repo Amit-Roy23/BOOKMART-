@@ -2,7 +2,9 @@ import { userIdFromRequest } from './auth';
 import { col, type Doc } from './db';
 import { ApiError, json, parseBody, requestOrigin, type Body, type Ctx } from './http';
 import { serveMedia } from './media';
+import { accountRoutes } from './routes/account';
 import { authRoutes } from './routes/auth';
+import { infoRoutes } from './routes/info';
 import { bookRoutes } from './routes/books';
 import { coreRoutes } from './routes/core';
 import { marketplaceRoutes } from './routes/marketplace';
@@ -43,6 +45,8 @@ const ROUTES: CompiledRoute[] = [
   ...bookRoutes,
   ...marketplaceRoutes,
   ...socialRoutes,
+  ...accountRoutes,
+  ...infoRoutes,
   ...storeRoutes,
   ...sellerRoutes,
   ...sellerBulkRoutes,

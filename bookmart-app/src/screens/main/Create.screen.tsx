@@ -478,11 +478,7 @@ const CreateScreen = () => {
   };
 
   const pickImage = async (index: number) => {
-    const permissionResult = await ImagePicker.requestMediaLibraryPermissionsAsync();
-    if (!permissionResult.granted) {
-      showToast("Gallery permission is required to choose photos.");
-      return;
-    }
+    // The system photo picker needs no storage permission.
     const result = await ImagePicker.launchImageLibraryAsync({
       mediaTypes: ["images"],
       allowsEditing: true,

@@ -113,11 +113,7 @@ const EditProfileScreen: React.FC = () => {
   };
 
   const pickImage = async () => {
-    const permissionResult = await ImagePicker.requestMediaLibraryPermissionsAsync();
-    if (!permissionResult.granted) {
-      Alert.alert("Permission Required", "Gallery access is needed to choose a photo.");
-      return;
-    }
+    // The system photo picker needs no storage permission.
     const result = await ImagePicker.launchImageLibraryAsync({
       mediaTypes: ["images"],
       allowsEditing: true,

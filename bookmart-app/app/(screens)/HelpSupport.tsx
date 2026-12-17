@@ -1,11 +1,6 @@
-import { SafeAreaView } from "react-native-safe-area-context";
 import React from "react";
-import HelpSupportScreen from "@/screens/others/HelpSupportScreen";
+import InfoScreen from "@/screens/others/InfoScreen";
 
 export default function HelpSupportRoute() {
-  return (
-    <SafeAreaView style={{ flex: 1 }}>
-      <HelpSupportScreen />
-    </SafeAreaView>
-  );
+  return <InfoScreen slug="help" />;
 }

@@ -1,11 +1,6 @@
-import { SafeAreaView } from "react-native-safe-area-context";
 import React from "react";
-import TermsConditionsScreen from "@/screens/others/TermsConditionsScreen";
+import InfoScreen from "@/screens/others/InfoScreen";
 
 export default function TermsConditionsRoute() {
-  return (
-    <SafeAreaView style={{ flex: 1 }}>
-      <TermsConditionsScreen />
-    </SafeAreaView>
-  );
+  return <InfoScreen slug="terms" />;
 }

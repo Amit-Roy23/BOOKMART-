@@ -1,8 +1,9 @@
 import type { Metadata } from 'next';
-import { InfoPage } from '@/components/layout/info-page';
+import { InfoDocView } from '@/components/layout/info-doc';
+import { infoDoc } from '@/server/legal';
 
 export const metadata: Metadata = { title: 'Privacy policy' };
 
 export default function PrivacyPage() {
-  return <InfoPage title="Privacy policy" />;
+  return <InfoDocView doc={infoDoc('privacy')!} />;
 }
