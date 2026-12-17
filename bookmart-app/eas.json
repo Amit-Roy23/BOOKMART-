@@ -22,9 +22,6 @@
       "environment": "production",
       "android": {
         "buildType": "app-bundle"
-      },
-      "env": {
-        "EXPO_PUBLIC_API_URL": "https://bookmart-flame.vercel.app/api/v1"
       }
     }
   },
