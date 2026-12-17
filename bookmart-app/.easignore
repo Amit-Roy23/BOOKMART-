@@ -1,0 +1,25 @@
+# Files EAS Build must not upload. The build server installs its own
+# dependencies and generates the native projects, so local copies only slow
+# the upload down and can break the build (e.g. Windows-built node_modules).
+node_modules/
+.expo/
+dist/
+web-build/
+android/
+ios/
+*.log
+.DS_Store
+
+# Signing keys and secrets never leave your computer
+*.jks
+*.keystore
+*.p8
+*.p12
+*.key
+*.pem
+*service-account*.json
+*firebase-adminsdk*.json
+
+# Local-only env files (.env.development and .env.production are needed)
+.env
+.env*.local
