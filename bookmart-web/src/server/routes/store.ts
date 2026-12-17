@@ -483,7 +483,7 @@ async function cartOut(ctx: Ctx, userId: number) {
         available_quantity: available,
         issue,
         _price: p.price,
-        _mrp: p.mrp,
+        _mrp: p.listing_type === 'USED' ? p.price : p.mrp,
       };
     });
   const purchasable = lines.filter((l) => !l.issue);

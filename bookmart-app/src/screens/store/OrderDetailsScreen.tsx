@@ -128,6 +128,8 @@ export default function OrderDetailsScreen() {
   }
 
   const stepIndex = STEPS.indexOf(order.status);
+  // Show per-seller packages only when the order is split, or comes from a marketplace seller.
+  const multiSeller = (order.shipments?.length ?? 0) > 1 || !!order.shipments?.some((sh) => sh.seller.id !== null);
   const headline =
     order.status === "DELIVERED"
       ? `Delivered on ${formatDay(order.delivered_at)}`
@@ -201,7 +203,14 @@ export default function OrderDetailsScreen() {
                 </Text>
                 <Text numberOfLines={1} style={styles.muted}>
                   {i.author} · {i.format === "HARDCOVER" ? "Hardcover" : "Paperback"}
+                  {i.listing_type === "USED" ? ` · Pre-owned (${i.condition_label})` : ""}
                 </Text>
+                {multiSeller && !!i.seller_name && (
+                  <Text numberOfLines={1} style={styles.muted}>
+                    Sold by {i.seller_name}
+                  </Text>
+                )}
+                {i.cancelled && <Text style={[styles.muted, { color: COLORS.red }]}>Cancelled by the seller</Text>}
                 <Text style={styles.itemQty}>
                   Qty {i.quantity} × {formatINR(i.unit_price)}
                   {Number(i.mrp) > Number(i.unit_price) ? <Text style={styles.strike}> {formatINR(i.mrp)}</Text> : null}
@@ -211,6 +220,27 @@ export default function OrderDetailsScreen() {
             </TouchableOpacity>
           ))}
         </Card>
+
+        {multiSeller && (
+          <Card>
+            <CardTitle icon="cube-outline" title={`Shipments (${order.shipments!.length})`} />
+            <Text style={styles.muted}>Your books come from different sellers and arrive in separate packages.</Text>
+            {order.shipments!.map((sh) => (
+              <View key={sh.id} style={{ gap: 2, paddingVertical: 6 }}>
+                <SummaryLine
+                  label={`${sh.seller.name} · ${sh.items_count} item${sh.items_count === 1 ? "" : "s"}`}
+                  value={sh.status_label}
+                />
+                {!!sh.tracking_number && (
+                  <Text style={styles.muted}>
+                    {sh.courier} · {sh.tracking_number}
+                  </Text>
+                )}
+                {!!sh.cancel_reason && <Text style={[styles.muted, { color: COLORS.red }]}>{sh.cancel_reason}</Text>}
+              </View>
+            ))}
+          </Card>
+        )}
 
         <PriceSummary pricing={order.pricing} />
 

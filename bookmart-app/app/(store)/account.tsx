@@ -1,6 +1,6 @@
 import React from "react";
-import ProfileScreen from "@/screens/main/Profile.screen";
+import StoreProfileScreen from "@/screens/seller/StoreProfileScreen";
 
 export default function AccountRoute() {
-  return <ProfileScreen />;
+  return <StoreProfileScreen />;
 }

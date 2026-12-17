@@ -106,12 +106,12 @@ export const PriceRow = memo(
     size = "md",
   }: {
     price: string | number;
-    mrp?: string | number;
+    mrp?: string | number | null;
     discount?: number;
     size?: "sm" | "md" | "lg";
   }) => {
     const priceSize = size === "lg" ? rem(1.6) : size === "md" ? rem(1.05) : rem(0.9);
-    const showMrp = mrp !== undefined && Number(mrp) > Number(price);
+    const showMrp = mrp != null && Number(mrp) > Number(price);
     return (
       <View style={ui.priceRow}>
         <Text style={[ui.price, { fontSize: priceSize }]}>{formatINR(price)}</Text>
