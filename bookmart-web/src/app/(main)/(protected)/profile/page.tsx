@@ -28,6 +28,7 @@ import {
   IoShareSocialOutline,
   IoShieldCheckmark,
   IoShieldCheckmarkOutline,
+  IoTrashOutline,
 } from 'react-icons/io5';
 import { Avatar } from '@/components/ui/primitives';
 import { useNotifications } from '@/hooks/use-api';
@@ -354,6 +355,7 @@ export default function ProfilePage() {
             <MenuTile href="/privacy" icon={IoShieldCheckmarkOutline} title="Privacy Policy" />
             <MenuTile href="/terms" icon={IoDocumentTextOutline} title="Terms & Conditions" />
             <MenuTile href="/about" icon={IoInformationCircleOutline} title="About" />
+            <MenuTile href="/delete-account" icon={IoTrashOutline} title="Delete account" />
             <MenuTile
               icon={IoShareSocialOutline}
               title="Share App"

@@ -304,47 +304,53 @@ const LoginScreen: React.FC = () => {
             </View>
           </View>
 
-          {/* OR Divider */}
-          <View style={styles.dividerContainer}>
-            <View style={styles.dividerLine} />
-            <Text style={styles.dividerText}>or connect with</Text>
-            <View style={styles.dividerLine} />
-          </View>
+          {/* Google / Facebook sign-in is not connected to real OAuth yet, so the buttons
+              exist only in development builds (the server rejects the test sign-in in production). */}
+          {__DEV__ && (
+            <>
+              {/* OR Divider */}
+              <View style={styles.dividerContainer}>
+                <View style={styles.dividerLine} />
+                <Text style={styles.dividerText}>or connect with</Text>
+                <View style={styles.dividerLine} />
+              </View>
 
-          {/* Social Sign Ins */}
-          <View style={styles.socialContainer}>
-            <TouchableOpacity
-              style={styles.socialButton}
-              activeOpacity={0.8}
-              onPress={handleGoogleSignIn}
-              disabled={isPending}
-            >
-              {socialLoginMutation.isPending ? (
-                <ActivityIndicator size="small" color={COLORS.primary} />
-              ) : (
-                <>
-                  <GoogleIcon />
-                  <Text style={styles.socialButtonText}>Google</Text>
-                </>
-              )}
-            </TouchableOpacity>
+              {/* Social Sign Ins */}
+              <View style={styles.socialContainer}>
+                <TouchableOpacity
+                  style={styles.socialButton}
+                  activeOpacity={0.8}
+                  onPress={handleGoogleSignIn}
+                  disabled={isPending}
+                >
+                  {socialLoginMutation.isPending ? (
+                    <ActivityIndicator size="small" color={COLORS.primary} />
+                  ) : (
+                    <>
+                      <GoogleIcon />
+                      <Text style={styles.socialButtonText}>Google</Text>
+                    </>
+                  )}
+                </TouchableOpacity>
 
-            <TouchableOpacity
-              style={styles.socialButton}
-              activeOpacity={0.8}
-              onPress={handleFacebookSignIn}
-              disabled={isPending}
-            >
-              {socialLoginMutation.isPending ? (
-                <ActivityIndicator size="small" color={COLORS.primary} />
-              ) : (
-                <>
-                  <FacebookIcon />
-                  <Text style={styles.socialButtonText}>Facebook</Text>
-                </>
-              )}
-            </TouchableOpacity>
-          </View>
+                <TouchableOpacity
+                  style={styles.socialButton}
+                  activeOpacity={0.8}
+                  onPress={handleFacebookSignIn}
+                  disabled={isPending}
+                >
+                  {socialLoginMutation.isPending ? (
+                    <ActivityIndicator size="small" color={COLORS.primary} />
+                  ) : (
+                    <>
+                      <FacebookIcon />
+                      <Text style={styles.socialButtonText}>Facebook</Text>
+                    </>
+                  )}
+                </TouchableOpacity>
+              </View>
+            </>
+          )}
 
           {/* Bottom Sign Up Link */}
           <View style={styles.footerContainer}>

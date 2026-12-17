@@ -14,6 +14,16 @@ function readEnv(name: string): string {
   return (process.env[name] ?? '').trim();
 }
 
+const isProduction = () => process.env.NODE_ENV === 'production';
+
+/** An on/off switch: an explicit value wins, otherwise `fallback`. */
+function readFlag(name: string, fallback: boolean): boolean {
+  const v = readEnv(name).toLowerCase();
+  if (['1', 'true', 'yes', 'on'].includes(v)) return true;
+  if (['0', 'false', 'no', 'off'].includes(v)) return false;
+  return fallback;
+}
+
 export const env = {
   get mongoUri(): string {
     const uri = readEnv('MONGODB_URI') || readEnv('MONGO_URI') || readEnv('DATABASE_URL');
@@ -76,15 +86,38 @@ export const env = {
   },
   /**
    * Demo order tracking: paid orders move Packed → Shipped → Out for delivery → Delivered by
-   * themselves over about an hour, so the flow can be seen without a warehouse. Set
-   * STORE_DEMO_TRACKING=false once real staff update orders through the admin API.
+   * themselves over about an hour, so the flow can be seen without a warehouse. On by default
+   * in development only; real orders are moved by sellers and store staff.
    */
   get storeDemoTracking(): boolean {
-    return !['0', 'false', 'no'].includes(readEnv('STORE_DEMO_TRACKING').toLowerCase());
+    return readFlag('STORE_DEMO_TRACKING', !isProduction());
   },
-  /** Adds a few demo store products on first use when the store is empty (STORE_SEED_DEMO=false to skip). */
+  /**
+   * Adds a few demo store products on first use when the store is empty. On by default in
+   * development only, so a live store never sells books that do not exist.
+   */
   get storeSeedDemo(): boolean {
-    return !['0', 'false', 'no'].includes(readEnv('STORE_SEED_DEMO').toLowerCase());
+    return readFlag('STORE_SEED_DEMO', !isProduction());
+  },
+  /**
+   * The test payment gateway (UPI / card / netbanking that "succeed" without charging anyone).
+   * On by default in development only. In production the store takes cash on delivery until a
+   * real gateway is connected; never set STORE_TEST_PAYMENTS=true on a live store.
+   */
+  get storeTestPayments(): boolean {
+    return readFlag('STORE_TEST_PAYMENTS', !isProduction());
+  },
+  /**
+   * Paid listing boosts. The boost checkout is a placeholder that takes no real payment, and
+   * selling boosts inside the Android app needs Google Play Billing, so it is on by default in
+   * development only.
+   */
+  get boostsEnabled(): boolean {
+    return readFlag('BOOSTS_ENABLED', !isProduction());
+  },
+  /** Contact address shown in the privacy policy, terms and help pages. */
+  get supportEmail(): string {
+    return readEnv('SUPPORT_EMAIL');
   },
   /**
    * Share of low-risk seller listings picked for a random quality audit instead of instant

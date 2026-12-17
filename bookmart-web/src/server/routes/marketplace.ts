@@ -1,3 +1,4 @@
+import { env } from '../env';
 import { randomUUID } from 'crypto';
 import { col, icontains, nextId, type Doc } from '../db';
 import {
@@ -492,6 +493,7 @@ async function boostPlanDetail(ctx: Ctx) {
 
 async function boostInitiate(ctx: Ctx) {
   const user = await ctx.user();
+  if (!env.boostsEnabled) throw badRequest('Boosting is not available right now.');
   const listing = await getListing(Number(ctx.params.id));
   if (listing.seller_id !== user._id)
     throw forbidden('You do not have permission to boost this listing.');

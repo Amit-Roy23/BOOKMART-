@@ -228,7 +228,28 @@ export default function StoreProfileScreen() {
 
         <View style={st.group}>
           <Text style={st.groupTitle}>More</Text>
+          <MenuRow
+            icon="help-buoy-outline"
+            title="Help & support"
+            onPress={() => router.push("/(screens)/HelpSupport")}
+          />
+          <MenuRow
+            icon="document-text-outline"
+            title="Terms & conditions"
+            onPress={() => router.push("/(screens)/TermsConditions")}
+          />
+          <MenuRow
+            icon="shield-checkmark-outline"
+            title="Privacy policy"
+            onPress={() => router.push("/(screens)/PrivacyPolicy")}
+          />
           <MenuRow icon="log-out-outline" title="Log out" danger onPress={logout} />
+          <MenuRow
+            icon="trash-outline"
+            title="Delete account"
+            danger
+            onPress={() => router.push("/(screens)/DeleteAccount")}
+          />
         </View>
       </ScrollView>
     </SafeAreaView>

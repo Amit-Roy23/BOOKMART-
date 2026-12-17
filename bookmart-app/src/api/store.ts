@@ -250,8 +250,16 @@ export interface PayInput {
 
 const get = async <T>(url: string, params?: object) => (await api.get<T>(url, { params })).data;
 
+export interface StoreConfig {
+  payment_methods: PaymentMethod[];
+  test_payments: boolean;
+  boosts_enabled: boolean;
+  cod_limit: string;
+}
+
 export const storeApi = {
   home: () => get<StoreHome>("/api/v1/store/home/"),
+  config: () => get<StoreConfig>("/api/v1/store/config/"),
   products: (params: {
     search?: string;
     genre?: string;
@@ -312,6 +320,7 @@ export const storeApi = {
 
 export const STORE_KEYS = {
   home: ["store", "home"] as const,
+  config: ["store", "config"] as const,
   products: (params: object) => ["store", "products", params] as const,
   product: (id: number | string) => ["store", "product", String(id)] as const,
   cart: ["store", "cart"] as const,

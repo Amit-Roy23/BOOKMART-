@@ -1,4 +1,5 @@
 import { api } from "@/api/clients";
+import { STORE_KEYS, storeApi } from "@/api/store";
 import { COLORS } from "@/constants/colors";
 import { FONTS } from "@/constants/fonts";
 import { SPACING } from "@/constants/spacings";
@@ -100,6 +101,13 @@ const ProfileScreen = () => {
   const insets = useSafeAreaInsets();
   const queryClient = useQueryClient();
   const navigation = useNavigation<any>();
+  // Paid boosts stay hidden until they go through Google Play Billing.
+  const { data: storeConfig } = useQuery({
+    queryKey: STORE_KEYS.config,
+    queryFn: storeApi.config,
+    staleTime: 5 * 60_000,
+  });
+  const boostsEnabled = storeConfig?.boosts_enabled === true;
   const [menuVisible, setMenuVisible] = useState(false);
   const [ispublic, setIsPublic] = useState(true);
   const [logoutVisible, setLogoutVisible] = useState(false);
@@ -251,6 +259,7 @@ const ProfileScreen = () => {
                 leadingIcon="delete-outline"
                 onPress={() => {
                   closeMenu();
+                  router.push("/(screens)/DeleteAccount");
                 }}
                 title="Delete Account"
               />
@@ -353,18 +362,20 @@ const ProfileScreen = () => {
             color={COLORS.primary}
             onPress={() => router.push("/(screens)/ManageListings")}
           />
-          <ProfileMenuTile
-            icon="rocket-outline"
-            title="Boost Listing"
-            subtitle="Increase visibility and get more buyers"
-            color="#F59E0B"
-            onPress={() => router.push("/(screens)/BoostListing")}
-            rightElement={
-              <View style={styles.proBadge}>
-                <Text style={styles.proBadgeText}>PRO</Text>
-              </View>
-            }
-          />
+          {boostsEnabled && (
+            <ProfileMenuTile
+              icon="rocket-outline"
+              title="Boost Listing"
+              subtitle="Increase visibility and get more buyers"
+              color="#F59E0B"
+              onPress={() => router.push("/(screens)/BoostListing")}
+              rightElement={
+                <View style={styles.proBadge}>
+                  <Text style={styles.proBadgeText}>PRO</Text>
+                </View>
+              }
+            />
+          )}
         </View>
 
         {/* Account Settings */}

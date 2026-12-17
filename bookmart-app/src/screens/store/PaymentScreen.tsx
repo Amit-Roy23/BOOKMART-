@@ -91,6 +91,11 @@ export default function PaymentScreen() {
   const [bank, setBank] = useState("");
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [showTest, setShowTest] = useState(false);
+  const { data: config } = useQuery({ queryKey: STORE_KEYS.config, queryFn: storeApi.config, staleTime: 5 * 60_000 });
+  const allowedMethods = config?.payment_methods ?? ["COD"];
+  useEffect(() => {
+    if (config && !config.payment_methods.includes(method)) setMethod("COD");
+  }, [config, method]);
   const countdown = useCountdown(order?.payment.pay_before);
 
   useEffect(() => {
@@ -241,18 +246,20 @@ export default function PaymentScreen() {
           <Card>
             <CardTitle icon="wallet-outline" title="Pay with" />
             <View style={styles.tabs}>
-              {PAYMENT_OPTIONS.filter((o) => o.key !== "COD" || codAllowed).map((o) => (
-                <TouchableOpacity
-                  key={o.key}
-                  onPress={() => setMethod(o.key)}
-                  style={[styles.tab, method === o.key && styles.tabActive]}
-                >
-                  <Ionicons name={o.icon} size={18} color={method === o.key ? COLORS.white : COLORS.primary} />
-                  <Text style={[styles.tabText, method === o.key && { color: COLORS.white }]}>
-                    {o.key === "NETBANKING" ? "Bank" : o.key === "CARD" ? "Card" : o.key === "COD" ? "Cash" : "UPI"}
-                  </Text>
-                </TouchableOpacity>
-              ))}
+              {PAYMENT_OPTIONS.filter((o) => allowedMethods.includes(o.key) && (o.key !== "COD" || codAllowed)).map(
+                (o) => (
+                  <TouchableOpacity
+                    key={o.key}
+                    onPress={() => setMethod(o.key)}
+                    style={[styles.tab, method === o.key && styles.tabActive]}
+                  >
+                    <Ionicons name={o.icon} size={18} color={method === o.key ? COLORS.white : COLORS.primary} />
+                    <Text style={[styles.tabText, method === o.key && { color: COLORS.white }]}>
+                      {o.key === "NETBANKING" ? "Bank" : o.key === "CARD" ? "Card" : o.key === "COD" ? "Cash" : "UPI"}
+                    </Text>
+                  </TouchableOpacity>
+                )
+              )}
             </View>
 
             {method === "UPI" && (
@@ -350,12 +357,14 @@ export default function PaymentScreen() {
             )}
           </Card>
 
-          <TouchableOpacity style={styles.testToggle} onPress={() => setShowTest(!showTest)}>
-            <Ionicons name="flask-outline" size={16} color={COLORS.textMuted} />
-            <Text style={styles.testToggleText}>Test mode: how to try each result</Text>
-            <Ionicons name={showTest ? "chevron-up" : "chevron-down"} size={16} color={COLORS.textMuted} />
-          </TouchableOpacity>
-          {showTest && (
+          {config?.test_payments && (
+            <TouchableOpacity style={styles.testToggle} onPress={() => setShowTest(!showTest)}>
+              <Ionicons name="flask-outline" size={16} color={COLORS.textMuted} />
+              <Text style={styles.testToggleText}>Test mode: how to try each result</Text>
+              <Ionicons name={showTest ? "chevron-up" : "chevron-down"} size={16} color={COLORS.textMuted} />
+            </TouchableOpacity>
+          )}
+          {config?.test_payments && showTest && (
             <View style={styles.testBox}>
               <Text style={styles.testLine}>✅ Success: any valid UPI ID, card 4111 1111 1111 1111, or any bank</Text>
               <Text style={styles.testLine}>❌ Failure: UPI failure@bookmart, or card 4000 0000 0000 0002</Text>

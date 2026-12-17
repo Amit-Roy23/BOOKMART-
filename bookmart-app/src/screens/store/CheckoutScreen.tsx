@@ -85,7 +85,7 @@ export default function CheckoutScreen() {
   }, [buyNow]);
 
   const [addressId, setAddressId] = useState<number | null>(null);
-  const [method, setMethod] = useState<PaymentMethod>("UPI");
+  const [method, setMethod] = useState<PaymentMethod>("COD");
   const [formOpen, setFormOpen] = useState(false);
   const [editing, setEditing] = useState<Address | null>(null);
   const [showAll, setShowAll] = useState(false);
@@ -133,10 +133,18 @@ export default function CheckoutScreen() {
       }));
   }, [buyNowItems, productQueries, cartQuery.data]);
   const pricing = computePricing(lines);
+  const loading = addressesQuery.isLoading || cartQuery.isLoading || productQueries.some((q) => q.isLoading);
+  // The server decides which payment methods are live. Until online payments
+  // are connected to a real gateway, production builds offer cash on delivery only.
+  const configQuery = useQuery({ queryKey: STORE_KEYS.config, queryFn: storeApi.config, staleTime: 5 * 60_000 });
+  const allowedMethods = configQuery.data?.payment_methods ?? ["COD"];
+  const paymentOptions = PAYMENT_OPTIONS.filter((o) => allowedMethods.includes(o.key));
   const codAllowed = Number(pricing.total) <= COD_LIMIT;
+  const usable = paymentOptions.filter((o) => o.key !== "COD" || codAllowed);
+  const noMethod = !loading && lines.length > 0 && usable.length === 0;
   useEffect(() => {
-    if (!codAllowed && method === "COD") setMethod("UPI");
-  }, [codAllowed, method]);
+    if (usable.length && !usable.some((o) => o.key === method)) setMethod(usable[0].key);
+  }, [usable, method]);
 
   const placeOrder = useMutation({
     mutationFn: () =>
@@ -155,7 +163,6 @@ export default function CheckoutScreen() {
     onError: (err) => Alert.alert("Couldn't place the order", apiErrorMessage(err)),
   });
 
-  const loading = addressesQuery.isLoading || cartQuery.isLoading || productQueries.some((q) => q.isLoading);
   const loadError = addressesQuery.error || cartQuery.error || productQueries.find((q) => q.error)?.error;
 
   const submit = () => {
@@ -166,6 +173,13 @@ export default function CheckoutScreen() {
     }
     if (!lines.length) {
       Alert.alert("Nothing to order", "Your cart is empty.");
+      return;
+    }
+    if (noMethod) {
+      Alert.alert(
+        "Order is above the cash on delivery limit",
+        `Cash on delivery is available for orders up to ${formatINR(COD_LIMIT)}. Please remove a few items and try again.`
+      );
       return;
     }
     placeOrder.mutate();
@@ -288,7 +302,13 @@ export default function CheckoutScreen() {
 
           <Card>
             <CardTitle icon="wallet-outline" title="Payment method" />
-            {PAYMENT_OPTIONS.map((o) => {
+            {noMethod && (
+              <Text style={[styles.muted, { color: COLORS.red, marginBottom: 6 }]}>
+                Cash on delivery is available for orders up to {formatINR(COD_LIMIT)}. Please reduce your order to
+                continue.
+              </Text>
+            )}
+            {paymentOptions.map((o) => {
               const disabled = o.key === "COD" && !codAllowed;
               const active = method === o.key;
               return (
@@ -316,7 +336,11 @@ export default function CheckoutScreen() {
           <PriceSummary pricing={pricing} />
           <View style={styles.secure}>
             <Ionicons name="lock-closed" size={14} color={COLORS.textMuted} />
-            <Text style={styles.muted}>Payments are secure. You can cancel before your order ships.</Text>
+            <Text style={styles.muted}>
+              {configQuery.data?.test_payments
+                ? "Payments are secure. You can cancel before your order ships."
+                : "You can cancel before your order ships."}
+            </Text>
           </View>
         </ScrollView>
       )}
@@ -327,9 +351,12 @@ export default function CheckoutScreen() {
           <Text style={styles.muted}>{method === "COD" ? "Pay on delivery" : "Pay on the next step"}</Text>
         </View>
         <TouchableOpacity
-          disabled={placeOrder.isPending || loading || !lines.length}
+          disabled={placeOrder.isPending || loading || !lines.length || (!!selected && noMethod)}
           onPress={submit}
-          style={[styles.placeBtn, (placeOrder.isPending || !lines.length) && { opacity: 0.6 }]}
+          style={[
+            styles.placeBtn,
+            (placeOrder.isPending || !lines.length || (!!selected && noMethod)) && { opacity: 0.6 },
+          ]}
         >
           <Text style={styles.placeText}>
             {placeOrder.isPending
