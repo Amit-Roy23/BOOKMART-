@@ -22,9 +22,16 @@ import {
 import { authorOut, bookReviewsOut, catalogBooksOut, genreOut } from '../serialize';
 import type { Route } from '../router';
 
+/** Seller-proposed catalogue records stay out of the public catalogue until approved. */
+const PUBLIC_RECORD = { catalogue_status: { $nin: ['PENDING_REVIEW', 'REJECTED'] } };
+
 async function genreCounts(): Promise<Map<number, number>> {
   const rows = await (await col('books'))
-    .aggregate([{ $unwind: '$genre_ids' }, { $group: { _id: '$genre_ids', n: { $sum: 1 } } }])
+    .aggregate([
+      { $match: PUBLIC_RECORD },
+      { $unwind: '$genre_ids' },
+      { $group: { _id: '$genre_ids', n: { $sum: 1 } } },
+    ])
     .toArray();
   return new Map(rows.map((r) => [r._id as number, r.n as number]));
 }
@@ -54,15 +61,17 @@ async function genreDetail(ctx: Ctx) {
     await col('genres')
   ).findOne(/^\d+$/.test(key) ? { _id: Number(key) as never } : { slug: key });
   if (!genre) throw notFound();
-  const books = await (await col('books'))
-    .find({ genre_ids: genre._id })
+  const books = await (
+    await col('books')
+  )
+    .find({ genre_ids: genre._id, ...PUBLIC_RECORD })
     .sort({ created_at: -1 })
     .toArray();
   return json({ ...genreOut(genre, books.length), books: await catalogBooksOut(ctx, books) });
 }
 
 async function bookFilter(ctx: Ctx): Promise<Doc> {
-  const filter: Doc = {};
+  const filter: Doc = { ...PUBLIC_RECORD };
   const genreId = int(ctx.query.get('genres') ?? undefined, 'genres');
   if (genreId !== undefined) filter.genre_ids = genreId;
   const slug = trimmed(ctx.query.get('genres__slug'));

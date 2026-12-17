@@ -86,6 +86,20 @@ export const env = {
   get storeSeedDemo(): boolean {
     return !['0', 'false', 'no'].includes(readEnv('STORE_SEED_DEMO').toLowerCase());
   },
+  /**
+   * Share of low-risk seller listings picked for a random quality audit instead of instant
+   * approval (0–1, default 0.05). New sellers are always checked more closely.
+   */
+  get storeAuditRate(): number {
+    const raw = readEnv('STORE_AUDIT_RATE');
+    const n = raw === '' ? 0.05 : Number(raw);
+    return Number.isFinite(n) ? Math.min(1, Math.max(0, n)) : 0.05;
+  },
+  /** Bookmart's fee on seller sales, in percent (default 0). Shown in seller earnings. */
+  get storeSellerFeePercent(): number {
+    const n = Number(readEnv('STORE_SELLER_FEE_PERCENT') || 0);
+    return Number.isFinite(n) ? Math.min(50, Math.max(0, n)) : 0;
+  },
   /** Lets the app's test social sign-in work without real provider tokens. Never in production. */
   get socialLoginDevBypass(): boolean {
     return (

@@ -7,6 +7,9 @@ import { bookRoutes } from './routes/books';
 import { coreRoutes } from './routes/core';
 import { marketplaceRoutes } from './routes/marketplace';
 import { socialRoutes } from './routes/social';
+import { sellerRoutes } from './routes/seller';
+import { sellerAdminRoutes } from './routes/seller-admin';
+import { sellerBulkRoutes } from './routes/seller-bulk';
 import { storeRoutes } from './routes/store';
 
 export type Handler = (ctx: Ctx) => Promise<Response>;
@@ -41,6 +44,9 @@ const ROUTES: CompiledRoute[] = [
   ...marketplaceRoutes,
   ...socialRoutes,
   ...storeRoutes,
+  ...sellerRoutes,
+  ...sellerBulkRoutes,
+  ...sellerAdminRoutes,
   mediaRoute,
 ].map(compile);
 
