@@ -89,6 +89,16 @@
           "cameraPermission": "Allow Bookmart to use the camera to photograph books you sell.",
           "microphonePermission": false
         }
+      ],
+      [
+        "expo-build-properties",
+        {
+          "android": {
+            "enableMinifyInReleaseBuilds": false,
+            "enableShrinkResourcesInReleaseBuilds": false,
+            "extraProguardRules": "# Room databases (WorkManager) are created by reflection; keep them if R8 is ever turned back on.\n-keep class * extends androidx.room.RoomDatabase { <init>(); }\n-keep class androidx.work.impl.WorkDatabase_Impl { *; }\n-keepnames class androidx.work.impl.WorkDatabase"
+          }
+        }
       ]
     ],
     "extra": {
