@@ -40,8 +40,14 @@ export const now = () => new Date();
 
 // ── Access ─────────────────────────────────────────────────
 
-export function isStoreAdmin(user: Doc | null | undefined): boolean {
+/** The owners (CEO): emails in STORE_ADMIN_EMAILS. They also manage the admin team. */
+export function isSuperAdmin(user: Doc | null | undefined): boolean {
   return !!user && env.storeAdminEmails.includes(String(user.email ?? '').toLowerCase());
+}
+
+/** Owners plus staff they promoted in the admin panel (users.role = 'ADMIN'). */
+export function isStoreAdmin(user: Doc | null | undefined): boolean {
+  return !!user && user.is_active !== false && (isSuperAdmin(user) || user.role === 'ADMIN');
 }
 
 export async function sellerForUser(userId: number | null | undefined): Promise<Doc | null> {

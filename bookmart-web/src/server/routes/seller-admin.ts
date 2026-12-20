@@ -1,3 +1,4 @@
+import { audit as adminAudit } from '../audit';
 /**
  * Store admin review (spec §08–09): queues of listings waiting for a person, the decision
  * (approve / changes required / reject) with reasons, catalogue corrections, and seller trust.
@@ -443,6 +444,12 @@ async function decide(ctx: Ctx) {
   });
   await notifySeller(seller, title, body, { listing_id: listing._id, screen: 'seller-listing' });
   if (decision === 'APPROVE') await maybePromote(seller);
+  await adminAudit(
+    admin,
+    `review.${decision.toLowerCase()}`,
+    { type: 'store_listing', id: listing._id, label: seller.store_name },
+    reason ? { reason } : {}
+  );
   return json({
     detail: 'Decision saved.',
     verification_status: next.verification_status,
@@ -647,6 +654,12 @@ async function updateSeller(ctx: Ctx) {
     reason,
     at: now(),
   } as never);
+  await adminAudit(
+    admin,
+    'seller.update',
+    { type: 'seller', id: seller._id, label: seller.store_name },
+    { ...set, ...(reason ? { reason } : {}) }
+  );
   const updated = await sellers.findOne({ _id: seller._id } as never);
   return json(sellerOut(ctx, updated!, true));
 }
