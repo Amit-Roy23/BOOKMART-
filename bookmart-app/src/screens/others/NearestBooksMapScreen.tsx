@@ -1,6 +1,6 @@
 import { api } from "@/api/clients";
 import BooksBottomSheet from "@/components/map/BooksBottomSheet";
-import LeafletMapView, { LeafletMapViewRef } from "@/components/map/LeafletMapView";
+import GoogleMapView, { type MapViewHandle } from "@/components/map/GoogleMapView";
 import UserLocationButton from "@/components/map/UserLocationButton";
 import { COLORS } from "@/constants/colors";
 import { FONTS } from "@/constants/fonts";
@@ -11,7 +11,6 @@ import { useQuery } from "@tanstack/react-query";
 import { LinearGradient } from "expo-linear-gradient";
 import * as Location from "expo-location";
 import { router, useNavigation, useRoute } from "expo-router";
-import Constants, { ExecutionEnvironment } from "expo-constants";
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   Dimensions,
@@ -28,11 +27,16 @@ import Animated, { FadeIn, FadeOut } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 const { width, height } = Dimensions.get("window");
 
-// Mock User Location fallback (Naihati Railway Station)
+// Used only when the phone gives no location at all (GPS off or permission denied)
 const MOCK_USER_LOCATION = {
   latitude: 22.8943,
   longitude: 88.4239,
 };
+
+const SEARCH_RADIUS_KM = 50; // books shown on the map, nearest first
+const NEARBY_RING_METERS = 1000; // the dashed "walking distance" ring
+/** ~1 km grid: refetch books only when the user has really moved, not on every GPS tick. */
+const gridKey = (v: number) => v.toFixed(2);
 
 // Memoized Category Chip component
 const CategoryChip = React.memo(
@@ -65,7 +69,9 @@ const NearestBooksMapScreen = () => {
   const insets = useSafeAreaInsets();
   const navigation = useNavigation<any>();
   const route = useRoute<any>();
-  const mapRef = useRef<LeafletMapViewRef>(null);
+  const mapRef = useRef<MapViewHandle>(null);
+  const watchRef = useRef<Location.LocationSubscription | null>(null);
+  const hasCenteredRef = useRef(false);
   const prevLocationRef = useRef<{ latitude: number; longitude: number } | null>(null);
 
   const [bottomSheetVisible, setBottomSheetVisible] = useState(true);
@@ -97,10 +103,23 @@ const NearestBooksMapScreen = () => {
   });
 
   // Fetch real listings
+  // Books for sale near the user, with their real coordinates, nearest first.
+  // The category filter runs on the server, so every pin is a real book in that category.
+  const latKey = userLocation ? gridKey(userLocation.latitude) : null;
+  const lngKey = userLocation ? gridKey(userLocation.longitude) : null;
   const { data: listingsData } = useQuery({
-    queryKey: ["all-listings"],
+    queryKey: ["map-nearby", latKey, lngKey, activeCategoryId],
+    enabled: !!userLocation,
     queryFn: async () => {
-      const response = await api.get("/api/v1/marketplace/listings/");
+      const response = await api.get("/api/v1/marketplace/listings/nearby/", {
+        params: {
+          lat: userLocation!.latitude,
+          lng: userLocation!.longitude,
+          radius: SEARCH_RADIUS_KM,
+          page_size: 100,
+          ...(activeCategoryId !== "all" ? { genre: activeCategoryId } : {}),
+        },
+      });
       return response.data;
     },
   });
@@ -137,93 +156,69 @@ const NearestBooksMapScreen = () => {
   }, []);
 
   const processedBooks = useMemo(() => {
-    if (!listingsData) return [];
-    const rawListings = Array.isArray(listingsData) ? listingsData : listingsData?.results || [];
-    if (rawListings.length === 0) return [];
+    const rawListings: any[] = Array.isArray(listingsData) ? listingsData : listingsData?.results || [];
 
-    const baseLat = userLocation?.latitude || MOCK_USER_LOCATION.latitude;
-    const baseLng = userLocation?.longitude || MOCK_USER_LOCATION.longitude;
+    let books = rawListings
+      .map((item: any) => {
+        const lat = parseFloat(item.latitude);
+        const lng = parseFloat(item.longitude);
+        // A pin must be where the book really is: skip listings without a valid location
+        if (!Number.isFinite(lat) || !Number.isFinite(lng) || (lat === 0 && lng === 0)) return null;
 
-    let books = rawListings.map((item: any, index: number) => {
-      let lat = item.latitude ? parseFloat(item.latitude) : null;
-      let lng = item.longitude ? parseFloat(item.longitude) : null;
+        const firstGenre = item.book?.genres?.[0];
+        const genreName = typeof firstGenre === "string" ? firstGenre : firstGenre?.name || "General";
+        const images: any[] = item.listing_images ?? [];
+        const front = images.find((img) => String(img.label || "").toUpperCase() === "FRONT_COVER");
 
-      if (!lat || !lng || isNaN(lat) || isNaN(lng) || (lat === 0 && lng === 0)) {
-        const angle = (index * 137.5 * Math.PI) / 180;
-        const radius = 0.003 + (index % 5) * 0.002;
-        lat = baseLat + radius * Math.cos(angle);
-        lng = baseLng + radius * Math.sin(angle);
-      }
+        return {
+          id: String(item.id),
+          title: item.book?.title || item.title || "Untitled Book",
+          author:
+            item.book?.authors?.map((a: any) => (typeof a === "string" ? a : a.name)).join(", ") || "Unknown Author",
+          price: typeof item.price === "number" ? item.price : parseFloat(item.price) || 0,
+          imageUri:
+            front?.image_url ||
+            images[0]?.image_url ||
+            item.book?.cover_url ||
+            "https://images.unsplash.com/photo-1543002588-bfa74002ed7e?w=300&h=440&fit=crop",
+          latitude: lat,
+          longitude: lng,
+          distanceKm: typeof item.distance_km === "number" ? item.distance_km : undefined,
+          genre: genreName,
+          condition: item.condition || "GOOD",
+          sellerName: item.seller?.full_name || "Seller",
+        };
+      })
+      .filter((b): b is NonNullable<typeof b> => b !== null);
 
-      const firstGenre = item.book?.genres?.[0] || item.genre || "General";
-      const genreName = typeof firstGenre === "string" ? firstGenre : firstGenre?.name || "General";
-      const genreSlug = typeof firstGenre === "string"
-        ? firstGenre.toLowerCase().replace(/\s+/g, "-")
-        : firstGenre?.slug || genreName.toLowerCase().replace(/\s+/g, "-");
-
-      const authorsList =
-        item.book?.authors?.map((a: any) => (typeof a === "string" ? a : a.name)).join(", ") ||
-        "Unknown Author";
-
-      return {
-        id: String(item.id),
-        title: item.book?.title || item.title || "Untitled Book",
-        author: authorsList,
-        price: typeof item.price === "number" ? item.price : parseFloat(item.price) || 0,
-        imageUri:
-          item.listing_images?.[0]?.image_url ||
-          item.book?.cover_url ||
-          "https://images.unsplash.com/photo-1543002588-bfa74002ed7e?w=300&h=440&fit=crop",
-        latitude: lat,
-        longitude: lng,
-        genreSlug,
-        genre: genreName,
-        discount: "20% off",
-        condition: item.condition || "GOOD",
-        categoryId: item.book?.genres?.[0]?.id ? String(item.book.genres[0].id) : genreSlug,
-        sellerName: item.seller?.full_name || "Seller",
-      };
-    });
-
-    // Filter by category
-    if (activeCategoryId && activeCategoryId !== "all") {
-      const selectedCategory = categories.find(
-        (c) => String(c.id) === String(activeCategoryId) || c.slug === activeCategoryId
-      );
-      if (selectedCategory) {
-        const catSlug = (selectedCategory.slug || selectedCategory.name || "").toLowerCase().replace(/\s+/g, "-");
-        books = books.filter((b: any) => {
-          const bSlug = (b.genreSlug || b.genre || "").toLowerCase().replace(/\s+/g, "-");
-          if (catSlug === "others") {
-            const known = ["fiction", "academic", "self-help", "biography", "business", "literature", "comics"];
-            return !known.some((k) => bSlug.includes(k));
-          }
-          return bSlug.includes(catSlug) || catSlug.includes(bSlug);
-        });
-      }
-    }
-
-    // Filter by search query
+    // Search within what is on the map
     if (searchQuery.trim()) {
       const q = searchQuery.toLowerCase().trim();
       books = books.filter(
-        (b: any) =>
-          b.title.toLowerCase().includes(q) ||
-          b.author.toLowerCase().includes(q) ||
-          b.genre.toLowerCase().includes(q)
+        (b) =>
+          b.title.toLowerCase().includes(q) || b.author.toLowerCase().includes(q) || b.genre.toLowerCase().includes(q)
       );
     }
 
     return books;
-  }, [listingsData, userLocation, activeCategoryId, searchQuery, categories]);
+  }, [listingsData, searchQuery]);
+
+  // Route origin rounded to ~100 m so the route is not refetched on every GPS update
+  const routeOrigin = useMemo(
+    () =>
+      userLocation
+        ? { latitude: +userLocation.latitude.toFixed(3), longitude: +userLocation.longitude.toFixed(3) }
+        : null,
+    [userLocation && userLocation.latitude.toFixed(3), userLocation && userLocation.longitude.toFixed(3)]
+  );
 
   // OSRM route fetcher
   useEffect(() => {
-    if (selectedBookId && userLocation) {
+    if (selectedBookId && routeOrigin) {
       const book = processedBooks.find((b: any) => b.id === selectedBookId);
       if (book?.latitude && book?.longitude) {
         fetch(
-          `https://router.project-osrm.org/route/v1/driving/${userLocation.longitude},${userLocation.latitude};${book.longitude},${book.latitude}?overview=full&geometries=geojson`
+          `https://router.project-osrm.org/route/v1/driving/${routeOrigin.longitude},${routeOrigin.latitude};${book.longitude},${book.latitude}?overview=full&geometries=geojson`
         )
           .then((res) => res.json())
           .then((data) => {
@@ -245,7 +240,7 @@ const NearestBooksMapScreen = () => {
       setRouteCoords([]);
       setRouteInfo(null);
     }
-  }, [selectedBookId, userLocation, processedBooks]);
+  }, [selectedBookId, routeOrigin, processedBooks]);
 
   // Robust location requester
   const requestLocation = useCallback(async () => {
@@ -270,28 +265,40 @@ const NearestBooksMapScreen = () => {
         return;
       }
 
-      let location = null;
-      try {
-        location = await Location.getLastKnownPositionAsync({});
-        if (!location) {
-          location = await Location.getCurrentPositionAsync({
-            accuracy: Location.Accuracy.Balanced,
-          });
+      const apply = (coords: { latitude: number; longitude: number }) => {
+        setUserLocation({ latitude: coords.latitude, longitude: coords.longitude });
+        setIsUsingMockLocation(false);
+      };
+
+      // 1. Show a recent, accurate cached fix instantly (under 2 minutes old, within 100 m)
+      const recent = await Location.getLastKnownPositionAsync({ maxAge: 120000, requiredAccuracy: 100 }).catch(
+        () => null
+      );
+      if (recent?.coords) apply(recent.coords);
+
+      // 2. Ask the GPS for a fresh, precise fix (never trust an old cached point as "exact")
+      const fresh = await Promise.race([
+        Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.High }).catch(() => null),
+        new Promise<null>((resolve) => setTimeout(() => resolve(null), 15000)),
+      ]);
+      if (fresh?.coords) {
+        apply(fresh.coords);
+      } else if (!recent) {
+        // GPS is slow (indoors): an older fix is still far better than a default city
+        const old = await Location.getLastKnownPositionAsync({}).catch(() => null);
+        if (old?.coords) apply(old.coords);
+        else {
+          setIsUsingMockLocation(true);
+          setUserLocation(MOCK_USER_LOCATION);
         }
-      } catch (err) {
-        console.error("Failed to get device current location coordinate:", err);
       }
 
-      if (location && location.coords) {
-        setUserLocation({
-          latitude: location.coords.latitude,
-          longitude: location.coords.longitude,
-        });
-        setIsUsingMockLocation(false);
-      } else {
-        setIsUsingMockLocation(true);
-        setUserLocation(MOCK_USER_LOCATION);
-      }
+      // 3. Keep the position live while the map is open (walking towards a seller)
+      watchRef.current?.remove();
+      watchRef.current = await Location.watchPositionAsync(
+        { accuracy: Location.Accuracy.High, distanceInterval: 15, timeInterval: 5000 },
+        (pos) => apply(pos.coords)
+      ).catch(() => null);
     } catch (error) {
       console.error("Error checking location setup:", error);
       setIsUsingMockLocation(true);
@@ -302,14 +309,20 @@ const NearestBooksMapScreen = () => {
 
   useEffect(() => {
     requestLocation();
+    return () => {
+      watchRef.current?.remove();
+      watchRef.current = null;
+    };
   }, [requestLocation]);
 
-  // Animate map camera to user location when location changes
+  // Centre on the user once, on the first real fix; later GPS updates move the dot, not the camera
   useEffect(() => {
-    if (userLocation) {
+    if (!userLocation) return;
+    if (!hasCenteredRef.current || isUsingMockLocation) {
       mapRef.current?.centerOnUser();
+      if (!isUsingMockLocation) hasCenteredRef.current = true;
     }
-  }, [userLocation]);
+  }, [userLocation, isUsingMockLocation]);
 
   const handleBookPress = useCallback(
     (book: any) => {
@@ -358,13 +371,15 @@ const NearestBooksMapScreen = () => {
 
   return (
     <View style={styles.container}>
-      <LeafletMapView
+      <GoogleMapView
         ref={mapRef}
         userLocation={userLocation}
+        isRealLocation={!isUsingMockLocation && locationPermissionStatus === "granted"}
         books={processedBooks}
         selectedBookId={selectedBookId}
         onBookPress={handleBookPress}
         routeCoords={routeCoords}
+        radiusMeters={NEARBY_RING_METERS}
       />
 
       <LinearGradient
