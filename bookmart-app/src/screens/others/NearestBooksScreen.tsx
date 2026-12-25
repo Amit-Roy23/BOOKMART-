@@ -13,9 +13,9 @@ import React, { useCallback, useMemo, useState, useEffect, memo } from "react";
 import { Dimensions, FlatList, StyleSheet, Text, TextInput, TouchableOpacity, View } from "react-native";
 import Animated, { FadeIn, FadeOut, ZoomIn, ZoomOut } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import * as Location from "expo-location";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { api } from "@/api/clients";
+import { usePreciseLocation } from "@/hooks/usePreciseLocation";
 import { BookCardSkeleton } from "@/components/skeleton/SkeletonLoader";
 
 const { width, height } = Dimensions.get("window");
@@ -48,42 +48,7 @@ const NearestBooksScreen = () => {
   const [searchQuery, setSearchQuery] = useState("");
   const [showFilter, setShowFilter] = useState(false);
   const [priceRange, setPriceRange] = useState<number>(1000);
-  const [userLocation, setUserLocation] = useState<{ latitude: number; longitude: number } | null>(null);
-
-  // Request user coordinates
-  useEffect(() => {
-    const requestLocation = async () => {
-      try {
-        const servicesEnabled = await Location.hasServicesEnabledAsync();
-        if (!servicesEnabled) {
-          setUserLocation(MOCK_USER_LOCATION);
-          return;
-        }
-        const { status } = await Location.requestForegroundPermissionsAsync();
-        if (status !== "granted") {
-          setUserLocation(MOCK_USER_LOCATION);
-          return;
-        }
-        let location = await Location.getLastKnownPositionAsync({});
-        if (!location) {
-          location = await Location.getCurrentPositionAsync({
-            accuracy: Location.Accuracy.Balanced,
-          });
-        }
-        if (location && location.coords) {
-          setUserLocation({
-            latitude: location.coords.latitude,
-            longitude: location.coords.longitude,
-          });
-        } else {
-          setUserLocation(MOCK_USER_LOCATION);
-        }
-      } catch (err) {
-        setUserLocation(MOCK_USER_LOCATION);
-      }
-    };
-    requestLocation();
-  }, []);
+  const { location: userLocation } = usePreciseLocation(MOCK_USER_LOCATION);
 
   // Fetch user profile
   const { data: userProfile } = useQuery({
@@ -95,10 +60,25 @@ const NearestBooksScreen = () => {
   });
 
   // Fetch real listings
-  const { data: listingsData, isLoading: isLoadingListings, refetch } = useQuery({
-    queryKey: ["all-listings"],
+  // Books for sale near the user, nearest first, with real distances from the server.
+  // Refetched only when the user moves ~1 km or changes category.
+  const {
+    data: listingsData,
+    isLoading: isLoadingListings,
+    refetch,
+  } = useQuery({
+    queryKey: ["list-nearby", userLocation?.latitude.toFixed(2), userLocation?.longitude.toFixed(2), activeCategoryId],
+    enabled: !!userLocation,
     queryFn: async () => {
-      const response = await api.get("/api/v1/marketplace/listings/");
+      const response = await api.get("/api/v1/marketplace/listings/nearby/", {
+        params: {
+          lat: userLocation!.latitude,
+          lng: userLocation!.longitude,
+          radius: 50,
+          page_size: 100,
+          ...(activeCategoryId !== "all" ? { genre: activeCategoryId } : {}),
+        },
+      });
       return response.data;
     },
   });
@@ -135,30 +115,26 @@ const NearestBooksScreen = () => {
     const rawListings = Array.isArray(listingsData) ? listingsData : listingsData?.results || [];
     if (rawListings.length === 0) return [];
 
-    // 1. Map backend listings and calculate distance
-    let books = rawListings.map((item: any, index: number) => {
-      let distanceKm = 99999;
-      if (userLocation && item.latitude && item.longitude) {
+    // 1. Map listings. Distance: the server's, else measured from the user; never invented.
+    let books = rawListings.map((item: any) => {
+      let distanceKm = 99999; // shown as "Nearby" and sorted last when unknown
+      if (typeof item.distance_km === "number") distanceKm = item.distance_km;
+      else if (userLocation && item.latitude && item.longitude) {
         distanceKm = getDistanceKm(
           userLocation.latitude,
           userLocation.longitude,
           Number(item.latitude),
           Number(item.longitude)
         );
-      } else {
-        // approximate small distance for items without GPS coords
-        distanceKm = 0.5 + (index % 5) * 0.4;
       }
 
       const firstGenre = item.book?.genres?.[0] || item.genre || "General";
       const genreName = typeof firstGenre === "string" ? firstGenre : firstGenre?.name || "General";
-      const genreSlug = typeof firstGenre === "string"
-        ? firstGenre.toLowerCase().replace(/\s+/g, "-")
-        : firstGenre?.slug || genreName.toLowerCase().replace(/\s+/g, "-");
+      const images: any[] = item.listing_images ?? [];
+      const front = images.find((img) => String(img.label || "").toUpperCase() === "FRONT_COVER");
 
       const authorsList =
-        item.book?.authors?.map((a: any) => (typeof a === "string" ? a : a.name)).join(", ") ||
-        "Unknown Author";
+        item.book?.authors?.map((a: any) => (typeof a === "string" ? a : a.name)).join(", ") || "Unknown Author";
 
       return {
         id: String(item.id),
@@ -166,37 +142,18 @@ const NearestBooksScreen = () => {
         author: authorsList,
         price: typeof item.price === "number" ? item.price : parseFloat(item.price) || 0,
         imageUri:
-          item.listing_images?.[0]?.image_url ||
+          front?.image_url ||
+          images[0]?.image_url ||
           item.book?.cover_url ||
           "https://images.unsplash.com/photo-1543002588-bfa74002ed7e?w=300&h=440&fit=crop",
         condition: item.condition || "GOOD",
         distanceKm,
-        discount: "20% off",
         genre: genreName,
-        genreSlug,
       };
     });
 
-    // 2. Sort by distance nearest first
+    // 2. Nearest first (the category filter already ran on the server)
     books.sort((a: any, b: any) => a.distanceKm - b.distanceKm);
-
-    // 3. Filter by category (genre)
-    if (activeCategoryId && activeCategoryId !== "all") {
-      const selectedCategory = categories.find(
-        (c) => String(c.id) === String(activeCategoryId) || c.slug === activeCategoryId
-      );
-      if (selectedCategory) {
-        const catSlug = (selectedCategory.slug || selectedCategory.name || "").toLowerCase().replace(/\s+/g, "-");
-        books = books.filter((b: any) => {
-          const bSlug = (b.genreSlug || b.genre || "").toLowerCase().replace(/\s+/g, "-");
-          if (catSlug === "others") {
-            const known = ["fiction", "academic", "self-help", "biography", "business", "literature", "comics"];
-            return !known.some((k) => bSlug.includes(k));
-          }
-          return bSlug.includes(catSlug) || catSlug.includes(bSlug);
-        });
-      }
-    }
 
     // 4. Filter by distance range chip
     if (activeFilter !== "Nearest To You") {
@@ -210,15 +167,16 @@ const NearestBooksScreen = () => {
     // 6. Filter by search query
     if (searchQuery.trim()) {
       const q = searchQuery.toLowerCase().trim();
-      books = books.filter((book: any) =>
-        book.title.toLowerCase().includes(q) ||
-        book.author.toLowerCase().includes(q) ||
-        book.genre.toLowerCase().includes(q)
+      books = books.filter(
+        (book: any) =>
+          book.title.toLowerCase().includes(q) ||
+          book.author.toLowerCase().includes(q) ||
+          book.genre.toLowerCase().includes(q)
       );
     }
 
     return books;
-  }, [listingsData, userLocation, activeCategoryId, activeFilter, searchQuery, priceRange, categories]);
+  }, [listingsData, userLocation, activeFilter, searchQuery, priceRange]);
 
   const handleBookPress = useCallback((book: any) => {
     router.push({
@@ -456,14 +414,22 @@ const NearestBooksScreen = () => {
                     const isSelected = activeCategoryId === item.id;
                     return (
                       <TouchableOpacity
-                        style={[styles.filterCategoriesColumnWrapper, isSelected && { backgroundColor: COLORS.secondary }]}
+                        style={[
+                          styles.filterCategoriesColumnWrapper,
+                          isSelected && { backgroundColor: COLORS.secondary },
+                        ]}
                         onPress={() => {
                           setActiveCategoryId(item.id);
                           setShowFilter(false);
                         }}
                         activeOpacity={0.8}
                       >
-                        <Text style={[styles.filterCategory, isSelected && { color: COLORS.primary, fontFamily: FONTS.montserrat.bold }]}>
+                        <Text
+                          style={[
+                            styles.filterCategory,
+                            isSelected && { color: COLORS.primary, fontFamily: FONTS.montserrat.bold },
+                          ]}
+                        >
                           {item.name}
                         </Text>
                       </TouchableOpacity>
@@ -472,7 +438,9 @@ const NearestBooksScreen = () => {
                 />
               </View>
 
-              <Text style={[styles.filterCategoriesText, { fontSize: rem(0.75), marginTop: 12 }]}>Price Limit (Max)</Text>
+              <Text style={[styles.filterCategoriesText, { fontSize: rem(0.75), marginTop: 12 }]}>
+                Price Limit (Max)
+              </Text>
               <Slider
                 style={{ width: "100%", height: 40, alignSelf: "center" }}
                 minimumValue={50}
