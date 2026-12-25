@@ -208,7 +208,12 @@ const AuthorDetailsScreen = () => {
           {!!author.sourceUrl && (
             <TouchableOpacity onPress={() => Linking.openURL(author.sourceUrl!)} hitSlop={8}>
               <Text style={styles.credit}>
-                Source: {author.source === "openlibrary" ? "Open Library" : "Wikipedia"} (CC BY-SA)
+                Source:{" "}
+                {author.source === "openlibrary"
+                  ? "Open Library"
+                  : author.source === "wikidata"
+                    ? "Wikidata"
+                    : "Wikipedia (CC BY-SA)"}
               </Text>
             </TouchableOpacity>
           )}

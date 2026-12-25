@@ -14,7 +14,8 @@ import {
   trimmed,
   type Ctx,
 } from '../http';
-import { absoluteUrl } from '../media';
+import { absoluteUrl, deleteImage, saveImage } from '../media';
+import { enrichAuthor } from '../author-profile';
 import { notify } from '../notify';
 import type { Route } from '../router';
 import { isStoreAdmin, isSuperAdmin } from '../seller-core';
@@ -841,15 +842,13 @@ async function broadcast(ctx: Ctx) {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
         body: JSON.stringify(
-          tokens
-            .slice(i, i + 100)
-            .map((to) => ({
-              to,
-              title,
-              body,
-              sound: 'default',
-              data: { notification_type: 'ANNOUNCEMENT' },
-            }))
+          tokens.slice(i, i + 100).map((to) => ({
+            to,
+            title,
+            body,
+            sound: 'default',
+            data: { notification_type: 'ANNOUNCEMENT' },
+          }))
         ),
         signal: AbortSignal.timeout(8000),
       });
@@ -920,6 +919,148 @@ async function auditLog(ctx: Ctx) {
   );
 }
 
+// ── Authors ────────────────────────────────────────────────
+
+const AUTHOR_ROLES = [
+  'Novelist',
+  'Poet',
+  'Playwright',
+  'Journalist',
+  'Essayist',
+  'Scholar',
+  'Writer',
+  'Author',
+];
+
+function adminAuthorOut(ctx: Ctx, a: Doc, books: number) {
+  return {
+    id: a._id,
+    name: a.name,
+    image_url: absoluteUrl(ctx.origin, a.image_url) ?? '',
+    bio: a.bio ?? '',
+    designations: a.designations?.length ? a.designations : [a.designation ?? 'Author'],
+    source: a.profile_locked ? 'admin' : (a.profile_source ?? null),
+    source_url: a.profile_source_url ?? null,
+    profile_locked: !!a.profile_locked,
+    checked_at: iso(a.profile_checked_at),
+    books,
+  };
+}
+
+/** ?search= name;  ?missing=1 only authors without a photo or bio. */
+async function listAuthorsAdmin(ctx: Ctx) {
+  await requireAdmin(ctx);
+  const filter: Doc = {};
+  const search = trimmed(ctx.query.get('search'));
+  if (search) filter.name = icontains(search);
+  if (ctx.query.get('missing') === '1')
+    filter.$or = [{ image_url: { $in: ['', null] } }, { bio: { $in: ['', null] } }];
+  const { page, size, skip } = pageParams(ctx);
+  const authors = await col('authors');
+  const [count, docs] = await Promise.all([
+    authors.countDocuments(filter as never),
+    authors
+      .find(filter as never)
+      .sort({ name_lower: 1 })
+      .skip(skip)
+      .limit(size)
+      .toArray(),
+  ]);
+  const counts = new Map(
+    (
+      await (await col('books'))
+        .aggregate([
+          { $match: { author_ids: { $in: docs.map((a) => a._id) } } },
+          { $unwind: '$author_ids' },
+          { $group: { _id: '$author_ids', n: { $sum: 1 } } },
+        ])
+        .toArray()
+    ).map((r) => [r._id, r.n as number])
+  );
+  return json(
+    paginated(
+      ctx,
+      docs.map((a) => adminAuthorOut(ctx, a, counts.get(a._id) ?? 0)),
+      count,
+      page,
+      size
+    )
+  );
+}
+
+/**
+ * Set an author's photo, bio and roles by hand. The profile is then locked so the
+ * automatic lookup never overwrites it. Photo: upload `image` or send `image_url`.
+ */
+async function updateAuthorAdmin(ctx: Ctx) {
+  const admin = await requireAdmin(ctx);
+  const authors = await col('authors');
+  const author = await authors.findOne({ _id: Number(ctx.params.id) as never });
+  if (!author) throw notFound();
+  const { fields, files } = await ctx.body();
+  const set: Doc = { profile_locked: true, profile_source: 'admin', profile_source_url: null };
+  if (files.image) {
+    set.image_url = await saveImage(files.image, 'image');
+  } else if (fields.image_url !== undefined) {
+    const url = trimmed(fields.image_url);
+    if (url && !/^https:\/\//i.test(url))
+      throw badRequest({ image_url: 'Use an https:// image link.' });
+    set.image_url = url;
+  }
+  if (set.image_url !== undefined && set.image_url !== author.image_url)
+    await deleteImage(author.image_url);
+  if (fields.bio !== undefined) set.bio = trimmed(fields.bio).slice(0, 3000);
+  if (fields.designations !== undefined) {
+    const raw: unknown[] = Array.isArray(fields.designations)
+      ? fields.designations
+      : String(fields.designations).split(',');
+    const roles = [
+      ...new Set(raw.map((r) => String(r).trim()).filter((r) => AUTHOR_ROLES.includes(r))),
+    ];
+    if (!roles.length)
+      throw badRequest({ designations: `Choose at least one of: ${AUTHOR_ROLES.join(', ')}.` });
+    set.designations = roles;
+    set.designation = roles[0];
+  }
+  await authors.updateOne({ _id: author._id }, { $set: set });
+  await audit(
+    admin,
+    'author.update',
+    { type: 'author', id: author._id as number, label: author.name },
+    { fields: Object.keys(set).filter((k) => ['image_url', 'bio', 'designations'].includes(k)) }
+  );
+  return json(adminAuthorOut(ctx, { ...author, ...set }, 0));
+}
+
+/** Unlock and look the author up again on Wikipedia / Wikidata / Open Library now. */
+async function relookupAuthorAdmin(ctx: Ctx) {
+  const admin = await requireAdmin(ctx);
+  const authors = await col('authors');
+  const author = await authors.findOne({ _id: Number(ctx.params.id) as never });
+  if (!author) throw notFound();
+  const reset = {
+    profile_locked: false,
+    profile_checked_at: null,
+    profile_version: null,
+    bio: '',
+    image_url: '',
+    designation: 'Author',
+    designations: ['Author'],
+    profile_source: null,
+    profile_source_url: null,
+  };
+  await deleteImage(author.image_url); // only removes photos uploaded to Bookmart
+  await authors.updateOne({ _id: author._id }, { $set: reset });
+  const fresh = await enrichAuthor({ ...author, ...reset });
+  await audit(
+    admin,
+    'author.relookup',
+    { type: 'author', id: author._id as number, label: author.name },
+    { found: !!(fresh.bio || fresh.image_url) }
+  );
+  return json(adminAuthorOut(ctx, fresh, 0));
+}
+
 export const adminRoutes: Route[] = [
   ['GET', '/admin/me', me],
   ['GET', '/admin/dashboard', dashboard],
@@ -937,4 +1078,7 @@ export const adminRoutes: Route[] = [
   ['POST', '/admin/broadcast', broadcast],
   ['GET', '/admin/team', team],
   ['GET', '/admin/audit', auditLog],
+  ['GET', '/admin/authors', listAuthorsAdmin],
+  ['PATCH', '/admin/authors/:id', updateAuthorAdmin],
+  ['POST', '/admin/authors/:id/lookup', relookupAuthorAdmin],
 ];

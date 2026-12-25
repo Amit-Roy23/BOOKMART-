@@ -219,7 +219,11 @@ async function listAuthors(ctx: Ctx) {
   const body = paginated(
     ctx,
     items.map((a) =>
-      authorOut(a, { rating: ratings.get(a._id), bookCount: counts.get(a._id) ?? 0 })
+      authorOut(a, {
+        rating: ratings.get(a._id),
+        bookCount: counts.get(a._id) ?? 0,
+        origin: ctx.origin,
+      })
     ),
     count,
     page,
@@ -234,7 +238,13 @@ async function authorDetail(ctx: Ctx) {
   if (!found) throw notFound();
   const [author] = await enrichAuthors([found], 5000);
   const [ratings, counts] = await Promise.all([authorRatings([id]), forSaleByAuthor(ctx, [id])]);
-  return json(authorOut(author, { rating: ratings.get(id), bookCount: counts.get(id) ?? 0 }));
+  return json(
+    authorOut(author, {
+      rating: ratings.get(id),
+      bookCount: counts.get(id) ?? 0,
+      origin: ctx.origin,
+    })
+  );
 }
 
 async function listBookReviews(ctx: Ctx) {
