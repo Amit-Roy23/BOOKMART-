@@ -1,4 +1,4 @@
-import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
+import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "@/api/clients";
 
 import { COLORS } from "@/constants/colors";
@@ -11,7 +11,7 @@ import { FlashList } from "@shopify/flash-list";
 import { Image } from "expo-image";
 import { StatusBar } from "expo-status-bar";
 import React, { memo, useCallback, useMemo, useState } from "react";
-import { FlatList, StyleSheet, Text, TouchableOpacity, View } from "react-native";
+import { ActivityIndicator, FlatList, StyleSheet, Text, TouchableOpacity, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import HeartBurst from "./HeartBrust";
 import { BookCardSkeleton } from "@/components/skeleton/SkeletonLoader";
@@ -112,107 +112,105 @@ const MasonryBookCard = memo(({ book, navigation }: { book: any; navigation: any
   );
 });
 
-const getSlugFromTitle = (title: string) => {
-  return title
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, "-")
-    .replace(/(^-|-$)/g, "");
+/**
+ * Each screen title maps to one of the server's category slugs. Sub-categories
+ * (Engineering, Romance, ...) show their parent category's books.
+ */
+const CATEGORY: Record<string, { slug: string; tagline: string }> = {
+  fiction: { slug: "fiction", tagline: "Stories that take you anywhere" },
+  academic: { slug: "academic", tagline: "Textbooks and exam prep" },
+  "self help": { slug: "self-help", tagline: "Grow a little every day" },
+  biography: { slug: "biography", tagline: "Real lives, real stories" },
+  business: { slug: "business", tagline: "Money, work and big ideas" },
+  literature: { slug: "literature", tagline: "Classics and poetry" },
+  comics: { slug: "comics", tagline: "Comics, manga and graphic novels" },
+  others: { slug: "others", tagline: "Everything else worth reading" },
+  "science fiction": { slug: "fiction", tagline: "The art of the possible" },
+  romance: { slug: "fiction", tagline: "Love stories to get lost in" },
+  engineering: { slug: "academic", tagline: "Build, design and solve" },
+  medical: { slug: "academic", tagline: "For future doctors and healers" },
+  law: { slug: "academic", tagline: "Cases, acts and legal studies" },
+  "competitive exams": { slug: "academic", tagline: "Crack the exam with the right books" },
 };
+const categoryFor = (title: string) =>
+  CATEGORY[title.toLowerCase().trim()] ?? {
+    slug: title
+      .toLowerCase()
+      .trim()
+      .replace(/[^a-z0-9]+/g, "-")
+      .replace(/(^-|-$)/g, ""),
+    tagline: "Books from readers near you",
+  };
+
+const PAGE_SIZE = 20;
+const FALLBACK_COVER = "https://images.unsplash.com/photo-1543002588-bfa74002ed7e?w=300&h=440&fit=crop";
+
+/** Turns a marketplace listing into what a card shows. Only real listings, so prices are real. */
+const listingToCard = (item: any, genreTitle: string) => {
+  const images: any[] = item.listing_images ?? [];
+  const front = images.find((img) => String(img.label || "").toUpperCase() === "FRONT_COVER");
+  const price = parseFloat(item.price);
+  return {
+    id: String(item.id),
+    title: item.book?.title || "Untitled Book",
+    author: item.book?.authors?.map((a: any) => (typeof a === "string" ? a : a.name)).join(", ") || "Unknown Author",
+    price: Number.isFinite(price) ? Math.round(price) : 0,
+    imageUri: front?.image_url || images[0]?.image_url || item.book?.cover_url || FALLBACK_COVER,
+    genre: genreTitle,
+  };
+};
+
+/** The top-left cell of the grid: category name, tagline and how many books are for sale. */
+const GenreHeader = memo(({ title, tagline, count }: { title: string; tagline: string; count?: number }) => (
+  <View style={styles.headerContainer}>
+    <Text style={styles.headerTitle}>{title}</Text>
+    <Text style={styles.headerSubtitle}>{tagline}</Text>
+    {count !== undefined && (
+      <View style={styles.countChip}>
+        <Ionicons name="book-outline" size={rem(0.75)} color={COLORS.primary} />
+        <Text style={styles.countText}>
+          {count} {count === 1 ? "book" : "books"}
+        </Text>
+      </View>
+    )}
+  </View>
+));
 
 const GenreMasonryLayout = memo(({ genreTitle }: GenreMasonryLayoutProps) => {
   const insets = useSafeAreaInsets();
   const navigation = useNavigation<any>();
-  const genreSlug = getSlugFromTitle(genreTitle);
+  const { slug, tagline } = categoryFor(genreTitle);
 
-  // Fetch books matching genre slug or marketplace listings fallback
-  const {
-    data: booksData,
-    isLoading,
-    refetch,
-  } = useQuery({
-    queryKey: ["genre-books", genreSlug],
-    queryFn: async () => {
-      try {
-        const response = await api.get(`/api/v1/book/books/?genres__slug=${genreSlug}`);
-        if (response.data?.results && response.data.results.length > 0) {
-          return response.data;
-        }
-      } catch (err) {
-        // fallback
-      }
-      const allRes = await api.get("/api/v1/marketplace/listings/");
-      return allRes.data;
-    },
-  });
+  // Books for sale in this category, newest first, 20 at a time
+  const { data, isLoading, isError, refetch, isRefetching, fetchNextPage, hasNextPage, isFetchingNextPage } =
+    useInfiniteQuery({
+      queryKey: ["genre-listings", slug],
+      initialPageParam: 1,
+      queryFn: async ({ pageParam }) =>
+        (
+          await api.get("/api/v1/marketplace/listings/", {
+            params: { genre: slug, status: "AVAILABLE", page: pageParam, page_size: PAGE_SIZE },
+          })
+        ).data,
+      getNextPageParam: (last: any, pages) => (last?.next ? pages.length + 1 : undefined),
+    });
 
   const genreBooks = useMemo(() => {
-    const rawList: any[] = Array.isArray(booksData) ? booksData : booksData?.results || [];
-
-    if (rawList.length === 0) return [];
-
-    const normGenre = genreTitle.toLowerCase().trim();
-
-    return rawList
-      .map((item: any) => {
-        const isListing = Boolean(item.book && item.price !== undefined);
-        const bookObj = isListing ? item.book : item;
-        const activeListing = isListing ? item : item.ranked_listings?.[0] || item.listings?.[0];
-
-        const authors =
-          bookObj?.authors?.map((a: any) => (typeof a === "string" ? a : a.name)).join(", ") || "Unknown Author";
-        const price = activeListing
-          ? parseFloat(activeListing.price)
-          : typeof item.price === "number"
-            ? item.price
-            : 250;
-        const imageUri =
-          activeListing?.listing_images?.[0]?.image_url ||
-          bookObj?.cover_url ||
-          "https://images.unsplash.com/photo-1543002588-bfa74002ed7e?w=300&h=440&fit=crop";
-
-        const rawGenres: any[] = bookObj?.genres || [];
-        const genresList: string[] = rawGenres.map((g: any) => (typeof g === "string" ? g : g?.name || g?.slug || ""));
-
-        return {
-          id: String(activeListing?.id || item.id),
-          title: bookObj?.title || item.title || "Untitled Book",
-          author: authors,
-          price: isNaN(price) ? 250 : price,
-          imageUri,
-          genre: genreTitle,
-          genres: genresList,
-        };
-      })
-      .filter((b: any) => {
-        if (normGenre === "others" || normGenre === "other") return true;
-        if (b.genres.length === 0) return true;
-        return b.genres.some((g: string) => {
-          const gLower = g.toLowerCase();
-          return (
-            gLower.includes(normGenre) ||
-            normGenre.includes(gLower) ||
-            (normGenre === "academic" &&
-              (gLower.includes("engineering") ||
-                gLower.includes("exam") ||
-                gLower.includes("science") ||
-                gLower.includes("computer") ||
-                gLower.includes("academic") ||
-                gLower.includes("physics") ||
-                gLower.includes("math")))
-          );
-        });
-      });
-  }, [booksData, genreTitle]);
+    const seen = new Set<string>();
+    return (data?.pages ?? [])
+      .flatMap((page: any) => page?.results ?? [])
+      .map((item: any) => listingToCard(item, genreTitle))
+      .filter((b) => (seen.has(b.id) ? false : (seen.add(b.id), true))); // no duplicates across pages
+  }, [data, genreTitle]);
+  const total: number | undefined = data?.pages?.[0]?.count;
 
   const renderBookCard = ({ item }: { item: any }) => <MasonryBookCard book={item} navigation={navigation} />;
 
-  const processedData = useMemo(() => {
-    const listItems = [
-      { type: "header" as const },
-      ...genreBooks.map((book: any) => ({ type: "book" as const, book })),
-    ];
-    return listItems;
-  }, [genreBooks]);
+  // The header always takes the first cell, so the top-left is never empty
+  const processedData = useMemo(
+    () => [{ type: "header" as const }, ...genreBooks.map((book: any) => ({ type: "book" as const, book }))],
+    [genreBooks]
+  );
 
   const renderItem = ({ item }: { item: any }) => {
     const wrapperStyle = {
@@ -222,7 +220,11 @@ const GenreMasonryLayout = memo(({ genreTitle }: GenreMasonryLayoutProps) => {
 
     switch (item.type) {
       case "header":
-        return null;
+        return (
+          <View style={wrapperStyle}>
+            <GenreHeader title={genreTitle} tagline={tagline} count={total} />
+          </View>
+        );
       case "book":
         return <View style={wrapperStyle}>{renderBookCard({ item: item.book })}</View>;
       default:
@@ -260,14 +262,29 @@ const GenreMasonryLayout = memo(({ genreTitle }: GenreMasonryLayoutProps) => {
             paddingHorizontal: PADDING_HORIZONTAL - COLUMN_GAP / 2,
             paddingBottom: insets.bottom + SPACING.xl,
           }}
-          onRefresh={refetch as any}
-          refreshing={isLoading}
-          ListEmptyComponent={
-            <View style={{ flex: 1, justifyContent: "center", alignItems: "center", marginTop: 40 }}>
-              <Text style={{ fontFamily: FONTS.manrope.medium, color: COLORS.textMuted }}>
-                No books found in this category.
-              </Text>
-            </View>
+          onRefresh={() => refetch()}
+          refreshing={isRefetching && !isFetchingNextPage}
+          onEndReached={() => {
+            if (hasNextPage && !isFetchingNextPage) fetchNextPage();
+          }}
+          onEndReachedThreshold={0.6}
+          ListFooterComponent={
+            isFetchingNextPage ? (
+              <ActivityIndicator color={COLORS.primary} style={{ marginVertical: SPACING.lg }} />
+            ) : genreBooks.length === 0 ? (
+              <View style={styles.emptyBox}>
+                <Ionicons
+                  name={isError ? "cloud-offline-outline" : "book-outline"}
+                  size={rem(2)}
+                  color={COLORS.textMuted}
+                />
+                <Text style={styles.emptyText}>
+                  {isError
+                    ? "Couldn't load books. Pull down to try again."
+                    : "No books for sale here yet. Check back soon!"}
+                </Text>
+              </View>
+            ) : null
           }
         />
       )}
@@ -288,21 +305,50 @@ const styles = StyleSheet.create({
     paddingHorizontal: PADDING_HORIZONTAL,
   },
   headerContainer: {
-    paddingTop: rem(0.5),
-    paddingBottom: rem(1.0),
     width: "100%",
+    paddingTop: rem(0.25),
+    paddingRight: rem(0.25),
   },
   headerTitle: {
-    fontSize: rem(2.0),
+    fontSize: rem(1.75),
+    lineHeight: rem(2.1),
     fontFamily: FONTS.montserrat.bold,
     color: COLORS.text,
     letterSpacing: -0.5,
   },
   headerSubtitle: {
     fontSize: rem(0.8125),
+    lineHeight: rem(1.15),
+    fontFamily: FONTS.manrope.medium,
+    color: COLORS.text,
+    marginTop: rem(0.4),
+  },
+  countChip: {
+    flexDirection: "row",
+    alignItems: "center",
+    alignSelf: "flex-start",
+    gap: 4,
+    marginTop: rem(0.75),
+    paddingHorizontal: rem(0.6),
+    paddingVertical: rem(0.25),
+    borderRadius: 999,
+    backgroundColor: `${COLORS.primary}14`,
+  },
+  countText: {
+    fontSize: rem(0.7),
+    fontFamily: FONTS.manrope.bold,
+    color: COLORS.primary,
+  },
+  emptyBox: {
+    alignItems: "center",
+    gap: rem(0.5),
+    paddingVertical: rem(3),
+    paddingHorizontal: SPACING.lg,
+  },
+  emptyText: {
     fontFamily: FONTS.manrope.medium,
     color: COLORS.textMuted,
-    marginTop: rem(0.25),
+    textAlign: "center",
   },
   cardContainer: {
     width: "100%",
