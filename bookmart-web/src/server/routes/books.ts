@@ -21,6 +21,7 @@ import {
 } from '../http';
 import { authorOut, bookReviewsOut, catalogBooksOut, genreOut } from '../serialize';
 import type { Route } from '../router';
+import { absoluteUrl } from '../media';
 
 /** Seller-proposed catalogue records stay out of the public catalogue until approved. */
 const PUBLIC_RECORD = { catalogue_status: { $nin: ['PENDING_REVIEW', 'REJECTED'] } };
@@ -36,9 +37,40 @@ async function genreCounts(): Promise<Map<number, number>> {
   return new Map(rows.map((r) => [r._id as number, r.n as number]));
 }
 
+/**
+ * One cover per genre for the category carousel: the book with the most
+ * available marketplace listings, else the newest book that has a cover.
+ */
+async function genreCovers(): Promise<Map<number, string>> {
+  const [listed, books] = await Promise.all([
+    (await col('listings'))
+      .aggregate([
+        { $match: { status: 'AVAILABLE' } },
+        { $group: { _id: '$book_id', n: { $sum: 1 } } },
+      ])
+      .toArray(),
+    (await col('books'))
+      .find({ ...PUBLIC_RECORD, cover_url: { $nin: [null, ''] } } as never)
+      .project({ genre_ids: 1, cover_url: 1, created_at: 1 })
+      .toArray(),
+  ]);
+  const listings = new Map(listed.map((r) => [r._id as number, r.n as number]));
+  const best = new Map<number, { url: string; n: number; at: number }>();
+  for (const b of books) {
+    const n = listings.get(b._id as unknown as number) ?? 0;
+    const at = new Date(b.created_at ?? 0).getTime();
+    for (const g of (b.genre_ids ?? []) as number[]) {
+      const cur = best.get(g);
+      if (!cur || n > cur.n || (n === cur.n && at > cur.at))
+        best.set(g, { url: String(b.cover_url), n, at });
+    }
+  }
+  return new Map([...best].map(([g, v]) => [g, v.url]));
+}
+
 async function listGenres(ctx: Ctx) {
   const genres = await col('genres');
-  const counts = await genreCounts();
+  const [counts, covers] = await Promise.all([genreCounts(), genreCovers()]);
   const { page, size, skip } = pageParams(ctx);
   const [items, count] = await Promise.all([
     genres.find().sort({ name: 1 }).skip(skip).limit(size).toArray(),
@@ -47,7 +79,10 @@ async function listGenres(ctx: Ctx) {
   return json(
     paginated(
       ctx,
-      items.map((g) => genreOut(g, counts.get(g._id as unknown as number) ?? 0)),
+      items.map((g) => ({
+        ...genreOut(g, counts.get(g._id as unknown as number) ?? 0),
+        cover_url: absoluteUrl(ctx.origin, covers.get(g._id as unknown as number)) ?? null,
+      })),
       count,
       page,
       size

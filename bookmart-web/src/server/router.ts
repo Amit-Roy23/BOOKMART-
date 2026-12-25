@@ -3,6 +3,7 @@ import { col, type Doc } from './db';
 import { ApiError, json, parseBody, requestOrigin, type Body, type Ctx } from './http';
 import { serveMedia } from './media';
 import { accountRoutes } from './routes/account';
+import { adminRoutes } from './routes/admin';
 import { authRoutes } from './routes/auth';
 import { infoRoutes } from './routes/info';
 import { bookRoutes } from './routes/books';
@@ -46,6 +47,7 @@ const ROUTES: CompiledRoute[] = [
   ...marketplaceRoutes,
   ...socialRoutes,
   ...accountRoutes,
+  ...adminRoutes,
   ...infoRoutes,
   ...storeRoutes,
   ...sellerRoutes,

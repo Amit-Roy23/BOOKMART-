@@ -118,15 +118,19 @@ async function register(ctx: Ctx) {
   );
 }
 
+const SUSPENDED_MESSAGE =
+  'This account has been suspended. Contact Bookmart support if you think this is a mistake.';
+
 async function login(ctx: Ctx) {
   const { fields } = await ctx.body();
   const email = cleanEmail(fields.email);
   const password = String(fields.password ?? '');
   if (!password) throw badRequest({ password: 'This field is required.' });
   const user = await findUserByEmail(email);
-  if (!user || user.is_active === false || !(await checkPassword(password, user.password_hash))) {
+  if (!user || !(await checkPassword(password, user.password_hash))) {
     throw new ApiError(401, 'Invalid credentials.');
   }
+  if (user.is_active === false) throw new ApiError(403, SUSPENDED_MESSAGE);
   if (!user.email_verified) {
     if (env.emailEnabled) {
       throw new ApiError(403, 'Please verify your email address before logging in.');
@@ -301,6 +305,7 @@ async function socialLogin(ctx: Ctx) {
   const email = identity.email.toLowerCase();
   const users = await col('users');
   const found = await findUserByEmail(email);
+  if (found?.is_active === false) throw new ApiError(403, SUSPENDED_MESSAGE);
   let user: Doc;
   if (found) {
     user = found;

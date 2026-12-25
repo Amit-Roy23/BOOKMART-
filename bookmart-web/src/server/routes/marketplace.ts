@@ -148,7 +148,9 @@ async function listingFilter(ctx: Ctx): Promise<Doc> {
   const q = ctx.query;
   const filter: Doc = {};
   if (q.get('condition')) filter.condition = q.get('condition');
-  if (q.get('status')) filter.status = q.get('status');
+  // Listings removed by an admin never show publicly.
+  filter.status =
+    q.get('status') && q.get('status') !== 'REMOVED' ? q.get('status') : { $ne: 'REMOVED' };
   const bookId = int(q.get('book') ?? undefined, 'book');
   if (bookId !== undefined) filter.book_id = bookId;
   const sellerId = int(q.get('seller') ?? undefined, 'seller');
@@ -286,6 +288,7 @@ async function createListing(ctx: Ctx) {
 async function retrieveListing(ctx: Ctx) {
   const listings = await col('listings');
   const listing = await getListing(Number(ctx.params.id));
+  if (listing.status === 'REMOVED') throw notFound('This listing is no longer available.');
   if (listing.seller_id !== ctx.userId) {
     await listings.updateOne({ _id: listing._id }, { $inc: { views_count: 1 } });
     listing.views_count = (listing.views_count ?? 0) + 1;
@@ -296,6 +299,8 @@ async function retrieveListing(ctx: Ctx) {
 async function updateListing(ctx: Ctx) {
   const user = await ctx.user();
   const listing = await getListing(Number(ctx.params.id));
+  if (listing.status === 'REMOVED')
+    throw forbidden('This listing was removed by Bookmart and can no longer be changed.');
   if (listing.seller_id !== user._id)
     throw forbidden('You do not have permission to edit this listing.');
   const body = await ctx.body();

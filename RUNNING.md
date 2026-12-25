@@ -86,7 +86,7 @@ See `bookmart-web/.env.example` for the full list.
 
 | Name                  | Default | What it does |
 | --------------------- | ------- | ------------ |
-| `STORE_ADMIN_EMAILS`  | empty   | Comma-separated emails allowed to use the store admin API (add books, set stock, move orders forward, answer book requests). |
+| `STORE_ADMIN_EMAILS`  | empty   | Comma-separated emails of the company **owners**. They get full control of the admin panel at `/admin`, including adding other admins. |
 | `STORE_DEMO_TRACKING` | `true`  | Paid orders move along by themselves (packed after 2 min, shipped 10, out for delivery 30, delivered 60). Set `false` when you ship for real. |
 | `STORE_SEED_DEMO`     | `true`  | Puts 16 demo books in the store the first time it runs. Set `false` to start with an empty store. |
 
@@ -113,9 +113,26 @@ Payments run in **test mode** (no real money). Use these to see each result:
 
 Cards need any future expiry (MM/YY) and any 3-digit CVV.
 
-### Managing the store (admin)
+### Admin panel (`/admin`)
 
-Put your email in `STORE_ADMIN_EMAILS`, log in, and call the API with your token (`Authorization: Bearer <token>`):
+The company control panel runs on the website: open `https://<your-site>/admin`.
+
+1. Put your login email in `STORE_ADMIN_EMAILS` (on Vercel: Settings → Environment Variables), then redeploy.
+2. Create a normal Bookmart account with that same email, log in, and open `/admin`.
+
+What it controls:
+
+- **Dashboard**: revenue, users, listings, orders, charts for the last 14 days, and what needs attention.
+- **Users**: search everyone, see their listings, orders and reports; suspend (they cannot log in and their listings are hidden) or reactivate.
+- **Listings and reports**: remove or restore marketplace listings (the seller is told why), resolve or dismiss reports.
+- **Store**: orders (pack → ship → deliver with courier and tracking), Bookmart's own products, book requests, store sellers (suspend, trust level), seller listing reviews, and the store home banners.
+- **Announcements** (owners only): a notification plus a phone push to every user or every seller.
+- **Admin team**: owners can make any user an admin. Admins do the day-to-day work but cannot change the team, suspend other admins or send announcements.
+- **Activity log**: every change made from the panel, with who made it.
+
+### Store admin API
+
+The panel uses these endpoints. You can also call them yourself with an admin's token (`Authorization: Bearer <token>`):
 
 - `POST /api/v1/store/admin/products`: add a book, `{"title", "author", "price", "mrp", "stock"}` (optional `description`, `cover_url`, `format`, `pages`, `language`), or `{"book_id", ...}` for a book already in the catalogue.
 - `PATCH /api/v1/store/admin/products/<id>`: change `price`, `mrp`, `stock`, `is_active`.

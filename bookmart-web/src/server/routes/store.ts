@@ -1,3 +1,6 @@
+import { audit as adminAudit } from '../audit';
+import { storeBanners } from '../settings';
+import { isStoreAdmin } from '../seller-core';
 /**
  * B2C "Bookmart Store": Bookmart sells new books directly (C2C listings stay in marketplace.ts).
  *
@@ -399,26 +402,10 @@ async function storeHome(ctx: Ctx) {
 
   const uid = ctx.userId;
   return json({
-    banners: [
-      {
-        id: 'free-delivery',
-        title: `Free delivery above ₹${FREE_DELIVERY_ABOVE}`,
-        subtitle: 'New books delivered to your door',
-        action: 'products',
-      },
-      {
-        id: 'deals',
-        title: 'Up to 40% off bestsellers',
-        subtitle: 'Original new books, sold by Bookmart',
-        action: 'deals',
-      },
-      {
-        id: 'request',
-        title: "Can't find a book?",
-        subtitle: "Request it and we'll source it for you",
-        action: 'request',
-      },
-    ],
+    // Managed in the admin panel; the app shows them in order.
+    banners: (await storeBanners(FREE_DELIVERY_ABOVE))
+      .filter((b) => b.active)
+      .map(({ id, title, subtitle, action }) => ({ id, title, subtitle, action })),
     categories,
     bestsellers: await productsOut(ctx, bestsellers, uid),
     new_arrivals: await productsOut(ctx, newArrivals, uid),
@@ -2133,13 +2120,11 @@ async function matchBookRequests(product: Doc) {
   }
 }
 
-// ── Store admin (STORE_ADMIN_EMAILS) ───────────────────────
+// ── Store admin (see isStoreAdmin) ─────────────────────────
 
 async function requireAdmin(ctx: Ctx): Promise<Doc> {
   const user = await ctx.user();
-  if (!env.storeAdminEmails.includes(String(user.email).toLowerCase())) {
-    throw forbidden('Only store admins can do this. Add your email to STORE_ADMIN_EMAILS.');
-  }
+  if (!isStoreAdmin(user)) throw forbidden('Only Bookmart admins can do this.');
   return user;
 }
 
@@ -2176,7 +2161,7 @@ function withDiscount(doc: Doc): Doc {
 }
 
 async function adminCreateProduct(ctx: Ctx) {
-  await requireAdmin(ctx);
+  const admin = await requireAdmin(ctx);
   const { fields } = await ctx.body();
   let bookId = int(fields.book_id, 'book_id');
   if (bookId === undefined) {
@@ -2213,11 +2198,17 @@ async function adminCreateProduct(ctx: Ctx) {
   await products.insertOne(doc as never);
   await matchBookRequests(doc);
   const [out] = await productsOut(ctx, [doc]);
+  await adminAudit(
+    admin,
+    'product.create',
+    { type: 'product', id: doc._id, label: String(out?.title ?? '') },
+    { price: doc.price, stock: doc.stock }
+  );
   return json(out, 201);
 }
 
 async function adminUpdateProduct(ctx: Ctx) {
-  await requireAdmin(ctx);
+  const admin = await requireAdmin(ctx);
   const product = await getProduct(Number(ctx.params.id), false);
   if (product.seller_id)
     throw badRequest('This is a seller offer. Review it through /store/admin/reviews instead.');
@@ -2227,6 +2218,12 @@ async function adminUpdateProduct(ctx: Ctx) {
   await (await col('store_products')).replaceOne({ _id: product._id } as never, merged);
   if (product.stock <= 0 || !product.is_active) await matchBookRequests(merged);
   const [out] = await productsOut(ctx, [merged]);
+  await adminAudit(
+    admin,
+    'product.update',
+    { type: 'product', id: product._id, label: String(out?.title ?? '') },
+    updates
+  );
   return json(out);
 }
 
@@ -2245,7 +2242,7 @@ async function adminListOrders(ctx: Ctx) {
 }
 
 async function adminUpdateOrderStatus(ctx: Ctx) {
-  await requireAdmin(ctx);
+  const admin = await requireAdmin(ctx);
   const order = await (await col('orders')).findOne({ _id: Number(ctx.params.id) as never });
   if (!order) throw notFound('Order not found.');
   const { fields } = await ctx.body();
@@ -2269,11 +2266,17 @@ async function adminUpdateOrderStatus(ctx: Ctx) {
   applyStatus(order, status, trimmed(fields.note).slice(0, 200));
   await saveOrder(order);
   await notifyStatus(order);
+  await adminAudit(
+    admin,
+    'order.status',
+    { type: 'order', id: order._id, label: String(order.order_number ?? order._id) },
+    { status }
+  );
   return json(await orderJson(order));
 }
 
 async function adminUpdateBookRequest(ctx: Ctx) {
-  await requireAdmin(ctx);
+  const admin = await requireAdmin(ctx);
   const requests = await col('book_requests');
   const request = await requests.findOne({ _id: Number(ctx.params.id) as never });
   if (!request) throw notFound('Request not found.');
@@ -2287,6 +2290,12 @@ async function adminUpdateBookRequest(ctx: Ctx) {
   await requests.updateOne({ _id: request._id } as never, {
     $set: { status, admin_note: note, updated_at: now() },
   });
+  await adminAudit(
+    admin,
+    'book_request.' + status.toLowerCase(),
+    { type: 'book_request', id: request._id, label: request.title },
+    note ? { note } : {}
+  );
   if (status === 'CLOSED') {
     await notify({
       userId: request.user_id,
