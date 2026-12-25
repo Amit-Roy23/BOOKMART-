@@ -1,3 +1,4 @@
+import { shortBio } from './author-profile';
 import { col, type Doc } from './db';
 import { coord, iso, money, type Ctx } from './http';
 import { absoluteUrl } from './media';
@@ -118,14 +119,29 @@ export function genreOut(genre: Doc, totalBooks = 0) {
   };
 }
 
-export function authorOut(author: Doc) {
+export function authorOut(
+  author: Doc,
+  extra: { rating?: { rating: number; count: number }; bookCount?: number } = {}
+) {
+  const bio = String(author.bio ?? '');
+  const designations: string[] = author.designations?.length
+    ? author.designations
+    : [author.designation ?? 'Author'];
   return {
     id: author._id,
     name: author.name,
-    designation: author.designation ?? 'Author',
-    bio: author.bio ?? '',
+    designation: author.designation ?? designations[0] ?? 'Author',
+    designations,
+    bio,
+    short_bio: shortBio(bio),
     image_url: author.image_url ?? '',
-    rating: money(author.rating ?? 4),
+    // Real average of reviews on this author's books; null until someone reviews one
+    rating: extra.rating ? extra.rating.rating : null,
+    review_count: extra.rating?.count ?? 0,
+    books_for_sale: extra.bookCount ?? null,
+    // Where the bio/photo came from, for the credit line (Wikipedia text is CC BY-SA)
+    source: author.profile_source ?? null,
+    source_url: author.profile_source_url ?? null,
     created_at: iso(author.created_at),
   };
 }

@@ -1,11 +1,7 @@
-import { SafeAreaView } from "react-native-safe-area-context";
 import React from "react";
 import AuthorListScreen from "@/screens/others/AuthorListScreen";
 
+// The screen applies the safe-area inset itself (a SafeAreaView here doubled the top gap)
 export default function AuthorListRoute() {
-  return (
-    <SafeAreaView style={{ flex: 1 }}>
-      <AuthorListScreen />
-    </SafeAreaView>
-  );
+  return <AuthorListScreen />;
 }
