@@ -121,7 +121,7 @@ export function genreOut(genre: Doc, totalBooks = 0) {
 
 export function authorOut(
   author: Doc,
-  extra: { rating?: { rating: number; count: number }; bookCount?: number } = {}
+  extra: { rating?: { rating: number; count: number }; bookCount?: number; origin?: string } = {}
 ) {
   const bio = String(author.bio ?? '');
   const designations: string[] = author.designations?.length
@@ -134,7 +134,9 @@ export function authorOut(
     designations,
     bio,
     short_bio: shortBio(bio),
-    image_url: author.image_url ?? '',
+    // Photos uploaded in the admin panel are stored as /api/v1/media/... paths
+    image_url:
+      (extra.origin ? absoluteUrl(extra.origin, author.image_url) : author.image_url) ?? '',
     // Real average of reviews on this author's books; null until someone reviews one
     rating: extra.rating ? extra.rating.rating : null,
     review_count: extra.rating?.count ?? 0,
