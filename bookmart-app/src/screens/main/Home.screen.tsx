@@ -8,6 +8,7 @@ import RecentlyAdded from "@/components/smallComp/RecentlyAdded";
 import SponsoredSection from "@/components/smallComp/SponsoredSection";
 import MyListingsSection from "@/components/smallComp/MyListingsSection";
 import AuthorsSection, { AuthorItem } from "@/components/ui/AuthorsSection";
+import { mapAuthor } from "@/api/authors";
 import GenreSection from "@/components/ui/GenreSection";
 import HomeHeader from "@/components/ui/HomeHeader";
 import InstituteBooks from "@/components/ui/InstituteBooks";
@@ -238,35 +239,15 @@ const HomeScreen = () => {
     return null;
   }, [recommendationsData]);
 
-  const authors = useMemo(() => {
-    if (!authorsData?.results || !allListings || allListings.length === 0) return [];
-
-    const activeAuthorIds = new Set<string>();
-    const activeAuthorNames = new Set<string>();
-
-    for (const item of allListings) {
-      if (item.book?.authors && Array.isArray(item.book.authors)) {
-        for (const a of item.book.authors) {
-          if (a.id) activeAuthorIds.add(String(a.id));
-          if (a.name) activeAuthorNames.add(a.name.toLowerCase().trim());
-        }
-      }
-    }
-
-    return authorsData.results
-      .filter((item: any) => {
-        const idMatch = activeAuthorIds.has(String(item.id));
-        const nameMatch = item.name ? activeAuthorNames.has(item.name.toLowerCase().trim()) : false;
-        return idMatch || nameMatch;
-      })
-      .map((item: any) => ({
-        id: String(item.id),
-        name: item.name,
-        photoUri: item.image_url || "",
-        bio: item.bio || "",
-        rating: parseFloat(item.rating) || 5,
-      }));
-  }, [authorsData, allListings]);
+  // The server already returns only authors with books for sale, with real ratings
+  const authors = useMemo<AuthorItem[]>(
+    () =>
+      (authorsData?.results ?? []).map((raw: any) => {
+        const a = mapAuthor(raw);
+        return { id: a.id, name: a.name, photoUri: a.imageUri, bio: a.shortBio, rating: a.rating ?? undefined };
+      }),
+    [authorsData]
+  );
 
   const handleNotificationPress = useCallback(() => {
     router.push("/(screens)/Notifications");
@@ -302,12 +283,17 @@ const HomeScreen = () => {
     router.push("/(screens)/CollegeInsights");
   }, []);
 
-  const handleAuthorPress = useCallback((author: AuthorItem) => {
-    router.push({
-      pathname: "/(screens)/AuthorDetails",
-      params: { author: JSON.stringify(author) },
-    });
-  }, []);
+  const handleAuthorPress = useCallback(
+    (author: AuthorItem) => {
+      // Pass the list data so the profile appears instantly; the screen then loads the full profile
+      const raw = authorsData?.results?.find((r: any) => String(r.id) === author.id);
+      router.push({
+        pathname: "/(screens)/AuthorDetails",
+        params: { id: author.id, author: raw ? JSON.stringify(raw) : undefined },
+      });
+    },
+    [authorsData]
+  );
 
   const handleAuthorSeeAllPress = useCallback(() => {
     router.push("/(screens)/AuthorList");

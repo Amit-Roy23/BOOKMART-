@@ -22,6 +22,7 @@ import {
 import { authorOut, bookReviewsOut, catalogBooksOut, genreOut } from '../serialize';
 import type { Route } from '../router';
 import { absoluteUrl } from '../media';
+import { authorRatings, enrichAuthors } from '../author-profile';
 
 /** Seller-proposed catalogue records stay out of the public catalogue until approved. */
 const PUBLIC_RECORD = { catalogue_status: { $nin: ['PENDING_REVIEW', 'REJECTED'] } };
@@ -177,28 +178,63 @@ async function recommendationDetail(ctx: Ctx) {
   return bookDetail(ctx);
 }
 
-/** Authors with at least one book for sale (by someone other than you). */
-async function listAuthors(ctx: Ctx) {
+/** For-sale listing counts per author (listings by someone other than you). */
+async function forSaleByAuthor(ctx: Ctx, authorIds?: number[]): Promise<Map<number, number>> {
   const match: Doc = { status: 'AVAILABLE' };
   if (ctx.userId) match.seller_id = { $ne: ctx.userId };
-  const bookIds = await (await col('listings')).distinct('book_id', match);
-  const authorIds = await (await col('books')).distinct('author_ids', { _id: { $in: bookIds } });
-  const filter: Doc = { _id: { $in: authorIds } };
+  const rows = await (await col('listings'))
+    .aggregate([
+      { $match: match },
+      { $lookup: { from: 'books', localField: 'book_id', foreignField: '_id', as: 'b' } },
+      { $unwind: '$b' },
+      { $unwind: '$b.author_ids' },
+      ...(authorIds ? [{ $match: { 'b.author_ids': { $in: authorIds } } }] : []),
+      { $group: { _id: '$b.author_ids', n: { $sum: 1 } } },
+    ])
+    .toArray();
+  return new Map(rows.map((r) => [r._id as number, r.n as number]));
+}
+
+/**
+ * Authors with at least one book for sale (by someone other than you).
+ * ?search=  name contains;  ?designation=Poet  only that role (an author can have several).
+ */
+async function listAuthors(ctx: Ctx) {
+  const counts = await forSaleByAuthor(ctx);
+  const filter: Doc = { _id: { $in: [...counts.keys()] } };
   const search = trimmed(ctx.query.get('search'));
   if (search) filter.name = icontains(search);
+  const role = trimmed(ctx.query.get('designation'));
+  if (role) filter.$or = [{ designations: role }, { designation: role }];
   const authors = await col('authors');
   const { page, size, skip } = pageParams(ctx);
-  const [items, count] = await Promise.all([
+  const [found, count, roles] = await Promise.all([
     authors.find(filter).sort({ name_lower: 1 }).skip(skip).limit(size).toArray(),
     authors.countDocuments(filter),
+    // Tabs for the app: every role among authors with books for sale
+    authors.distinct('designations', { _id: { $in: [...counts.keys()] } }),
   ]);
-  return json(paginated(ctx, items.map(authorOut), count, page, size));
+  const items = await enrichAuthors(found);
+  const ratings = await authorRatings(items.map((a) => a._id as number));
+  const body = paginated(
+    ctx,
+    items.map((a) =>
+      authorOut(a, { rating: ratings.get(a._id), bookCount: counts.get(a._id) ?? 0 })
+    ),
+    count,
+    page,
+    size
+  );
+  return json({ ...body, designations: (roles as string[]).filter(Boolean).sort() });
 }
 
 async function authorDetail(ctx: Ctx) {
-  const author = await (await col('authors')).findOne({ _id: Number(ctx.params.id) as never });
-  if (!author) throw notFound();
-  return json(authorOut(author));
+  const id = Number(ctx.params.id);
+  const found = await (await col('authors')).findOne({ _id: id as never });
+  if (!found) throw notFound();
+  const [author] = await enrichAuthors([found], 5000);
+  const [ratings, counts] = await Promise.all([authorRatings([id]), forSaleByAuthor(ctx, [id])]);
+  return json(authorOut(author, { rating: ratings.get(id), bookCount: counts.get(id) ?? 0 }));
 }
 
 async function listBookReviews(ctx: Ctx) {

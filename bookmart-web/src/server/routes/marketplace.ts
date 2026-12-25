@@ -162,6 +162,8 @@ async function listingFilter(ctx: Ctx): Promise<Doc> {
     const g = await (await col('genres')).findOne({ slug: genre });
     bookConditions.push({ genre_ids: g?._id ?? -1 });
   }
+  const authorId = int(q.get('author') ?? undefined, 'author');
+  if (authorId !== undefined) bookConditions.push({ author_ids: authorId });
   const tag = trimmed(q.get('tag'));
   if (tag) {
     const t = await (await col('tags')).findOne({ slug: tag });
