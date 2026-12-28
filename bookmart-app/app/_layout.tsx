@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { Stack } from "expo-router";
+import { Stack, router } from "expo-router";
 import { StatusBar } from "expo-status-bar";
 import React, { useEffect } from "react";
 import { GestureHandlerRootView } from "react-native-gesture-handler";
@@ -10,8 +10,9 @@ import * as SplashScreen from "expo-splash-screen";
 import { fontAssets } from "@/constants/fonts";
 import * as SecureStore from "expo-secure-store";
 import Constants from "expo-constants";
-import { Platform } from "react-native";
+import { Alert, Platform } from "react-native";
 import { api } from "@/api/clients";
+import { onSessionExpired, sessionStarted } from "@/api/session";
 import { IS_EXPO_GO } from "@/utils/expoGo";
 import ModeTransitionHost from "@/components/ui/ModeTransition";
 
@@ -104,6 +105,20 @@ const queryClient = new QueryClient();
 
 export default function RootLayout() {
   const [loaded, error] = useFonts(fontAssets);
+
+  // The server ended the login session (refresh token expired or revoked): say so and
+  // go to the login screen, instead of leaving the user on screens whose actions fail.
+  useEffect(
+    () =>
+      onSessionExpired(() => {
+        queryClient.clear();
+        router.replace("/(auth)/login");
+        Alert.alert("Please log in again", "Your session has expired. Log in to continue where you left off.");
+        // Report a later expiry again (several requests failing together count as one)
+        setTimeout(sessionStarted, 5000);
+      }),
+    []
+  );
 
   useEffect(() => {
     if (loaded || error) {

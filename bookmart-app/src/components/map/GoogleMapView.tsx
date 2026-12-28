@@ -1,11 +1,11 @@
 import { Ionicons } from "@expo/vector-icons";
-import Constants, { ExecutionEnvironment } from "expo-constants";
 import React, { forwardRef, memo, useEffect, useImperativeHandle, useRef, useState } from "react";
 import { Platform, StyleSheet, Text, View } from "react-native";
 import MapView, { Circle, Marker, Polyline, PROVIDER_GOOGLE } from "react-native-maps";
 
 import { COLORS } from "@/constants/colors";
 import { FONTS } from "@/constants/fonts";
+import { IS_EXPO_GO } from "@/utils/expoGo";
 
 type LatLng = { latitude: number; longitude: number };
 
@@ -27,8 +27,8 @@ interface Props {
 }
 
 // Google Maps on Android needs a dev/production build; Expo Go falls back to the default provider.
-const isExpoGo = Constants.executionEnvironment === ExecutionEnvironment.StoreClient;
-const PROVIDER = Platform.OS === "android" && !isExpoGo ? PROVIDER_GOOGLE : undefined;
+// (SDK 58 Expo Go no longer reports "storeClient", so use the shared check)
+const PROVIDER = Platform.OS === "android" && !IS_EXPO_GO ? PROVIDER_GOOGLE : undefined;
 
 const USER_ZOOM_DELTA = 0.012; // about 1.3 km across: street level
 

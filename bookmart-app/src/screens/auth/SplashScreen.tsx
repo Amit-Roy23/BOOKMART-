@@ -1,3 +1,4 @@
+import { clearSession, getRefreshToken, secondsLeft } from "@/api/session";
 import { goToHome } from "@/utils/platformMode";
 import { COLORS } from "@/constants/colors";
 import { rem } from "@/utils/responsive";
@@ -59,14 +60,23 @@ export default function SplashScreen({ isLoadingFonts = false }: SplashScreenPro
     if (!isLoadingFonts) {
       const initializeApp = async () => {
         try {
-          const isLoggedIn = await AsyncStorage.getItem("@bookmart:is_logged_in");
+          let isLoggedIn = await AsyncStorage.getItem("@bookmart:is_logged_in");
           const token = await SecureStore.getItemAsync("accessToken");
+          const refresh = await getRefreshToken();
+
+          // "Logged in" needs a session that can still be renewed. Without one, every
+          // action that needs an account (like listing a book) would fail, so start at login.
+          const left = secondsLeft(refresh);
+          if (isLoggedIn === "true" && (!refresh || (left !== null && left <= 0))) {
+            await clearSession();
+            isLoggedIn = null;
+          }
 
           // Ensure a minimum splash screen duration of 1800ms for smooth/premium branding
           setTimeout(() => {
             if (isLoggedIn === "true") {
               goToHome();
-            } else if (token) {
+            } else if (token && refresh) {
               // Token exists, but not fully onboarded/logged in. Go to Personalization.
               router.replace("/(auth)/Personalization");
             } else {
