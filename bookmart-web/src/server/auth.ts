@@ -79,28 +79,49 @@ export async function userIdFromRequest(req: Request): Promise<number | null> {
   return Number(payload.sub);
 }
 
+/**
+ * A refresh token replaced less than this long ago is still accepted. Phones often send
+ * two refreshes at once (several screens loading together) or lose the reply on a weak
+ * connection; without this window either case logs the user out. Logged-out tokens are
+ * never accepted again.
+ */
+const ROTATION_GRACE_MS = 60_000;
+
 export async function rotateRefreshToken(refresh: string) {
   const payload = await verify(refresh, 'refresh');
-  const revoked = await col('revoked_tokens');
-  if (!payload || !payload.jti || (await revoked.findOne({ _id: payload.jti as never }))) {
-    throw new ApiError(401, 'Token is invalid or expired');
+  if (!payload || !payload.jti) throw new ApiError(401, 'Token is invalid or expired');
+  const revoked = await (await col('revoked_tokens')).findOne({ _id: payload.jti as never });
+  if (revoked) {
+    const recent =
+      revoked.reason === 'rotated' &&
+      revoked.revoked_at &&
+      Date.now() - new Date(revoked.revoked_at).getTime() < ROTATION_GRACE_MS;
+    if (!recent) throw new ApiError(401, 'Token is invalid or expired');
   }
   const user = await (await col('users')).findOne({ _id: Number(payload.sub) as never });
   if (!user || user.is_active === false) throw new ApiError(401, 'Token is invalid or expired');
-  await revokeRefreshToken(refresh);
+  if (!revoked) await revokeRefreshToken(refresh, 'rotated');
   return issueTokens(user._id as unknown as number);
 }
 
-export async function revokeRefreshToken(refresh: string): Promise<boolean> {
+export async function revokeRefreshToken(
+  refresh: string,
+  reason: 'rotated' | 'logout' = 'logout'
+): Promise<boolean> {
   const payload = await verify(refresh, 'refresh');
   if (!payload?.jti) return false;
+  const update: Doc = { $set: { expires_at: new Date((payload.exp ?? 0) * 1000) } };
+  if (reason === 'logout') {
+    // Logging out always wins, even over a recent rotation
+    update.$set.reason = 'logout';
+    update.$set.revoked_at = new Date();
+  } else {
+    // Keep the first rotation time so the grace window can't be stretched
+    update.$setOnInsert = { reason, revoked_at: new Date() };
+  }
   await (
     await col('revoked_tokens')
-  ).updateOne(
-    { _id: payload.jti as never },
-    { $set: { expires_at: new Date((payload.exp ?? 0) * 1000) } },
-    { upsert: true }
-  );
+  ).updateOne({ _id: payload.jti as never }, update, { upsert: true });
   return true;
 }
 
