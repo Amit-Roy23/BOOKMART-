@@ -299,6 +299,15 @@ const HomeScreen = () => {
     router.push("/(screens)/AuthorList");
   }, []);
 
+  // Real unread count for the bell (refreshed when the app comes back and every minute)
+  const { data: unreadCount = 0 } = useQuery({
+    queryKey: ["notifications", "unread"],
+    queryFn: async () =>
+      ((await api.get("/api/v1/marketplace/notifications/", { params: { page_size: 1 } })).data?.unread_count ??
+        0) as number,
+    refetchInterval: 60_000,
+  });
+
   if (isLoadingListings) {
     return <HomeSkeleton />;
   }
@@ -314,7 +323,7 @@ const HomeScreen = () => {
         locationName={userProfile?.city_location || "Campus Area"}
         avatarUri={userProfile?.image}
         fullName={userProfile?.full_name}
-        notificationCount={3}
+        notificationCount={unreadCount}
         onNotificationPress={handleNotificationPress}
         onAvatarPress={handleAvatarPress}
       />

@@ -1,4 +1,4 @@
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { QueryClient, QueryClientProvider, focusManager } from "@tanstack/react-query";
 import { Stack, router } from "expo-router";
 import { StatusBar } from "expo-status-bar";
 import React, { useEffect } from "react";
@@ -10,7 +10,7 @@ import * as SplashScreen from "expo-splash-screen";
 import { fontAssets } from "@/constants/fonts";
 import * as SecureStore from "expo-secure-store";
 import Constants from "expo-constants";
-import { Alert, Platform } from "react-native";
+import { Alert, AppState, Platform } from "react-native";
 import { api } from "@/api/clients";
 import { onSessionExpired, sessionStarted } from "@/api/session";
 import { IS_EXPO_GO } from "@/utils/expoGo";
@@ -102,6 +102,10 @@ async function registerForPushNotificationsAsync(): Promise<string | null> {
 SplashScreen.preventAutoHideAsync().catch(() => {});
 
 const queryClient = new QueryClient();
+
+// When the app comes back to the foreground, refresh whatever is on screen (likes, counts,
+// notifications) instead of showing what was loaded before it went to the background.
+AppState.addEventListener("change", (state) => focusManager.setFocused(state === "active"));
 
 export default function RootLayout() {
   const [loaded, error] = useFonts(fontAssets);

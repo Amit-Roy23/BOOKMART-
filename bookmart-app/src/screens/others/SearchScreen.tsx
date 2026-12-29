@@ -122,7 +122,8 @@ const SearchScreen = () => {
 
   // Queries
   const { data: genres = [] } = useQuery({
-    queryKey: ["genres"],
+    // Own key: other screens cache the raw paginated reply under ["genres"]
+    queryKey: ["genres", "list"],
     queryFn: async () => {
       const response = await api.get("/api/v1/book/genres/");
       return response.data?.results || response.data || [];
@@ -416,7 +417,9 @@ const SearchScreen = () => {
                   onPress={() => setSelectedGenre(null)}
                   style={[styles.filterChip, selectedGenre === null && styles.selectedChip]}
                 >
-                  <Text style={[styles.chipText, selectedGenre === null && styles.selectedChipText]}>All Categories</Text>
+                  <Text style={[styles.chipText, selectedGenre === null && styles.selectedChipText]}>
+                    All Categories
+                  </Text>
                 </TouchableOpacity>
                 {CATEGORIES.map((g) => {
                   const isSelected = selectedGenre === g.id || selectedGenre === g.label.toLowerCase();

@@ -203,6 +203,34 @@ export async function listingsOut(ctx: Ctx, listings: Doc[]): Promise<Doc[]> {
   );
   const { authors, genres } = await bookParts([...books.values()]);
   const sellers = await loadUsers(listings.map((l) => l.seller_id));
+  // Like counts come straight from the wishlist, so every screen shows the same, true number.
+  const likeCounts = new Map<number, number>(
+    (
+      await (await col('wishlist'))
+        .aggregate([
+          { $match: { listing_id: { $in: listings.map((l) => l._id) } } },
+          { $group: { _id: '$listing_id', n: { $sum: 1 } } },
+        ])
+        .toArray()
+    ).map((r) => [r._id as number, r.n as number])
+  );
+  // Buyers who contacted the seller about each book (seller's own listings only).
+  const ownIds = ctx.userId
+    ? listings.filter((l) => l.seller_id === ctx.userId).map((l) => l._id)
+    : [];
+  const contactCounts = new Map<number, number>(
+    ownIds.length
+      ? (
+          await (await col('contacts'))
+            .aggregate([
+              { $match: { listing_id: { $in: ownIds }, deal_type: 'BOUGHT' } },
+              { $group: { _id: { l: '$listing_id', u: '$user_id' } } },
+              { $group: { _id: '$_id.l', n: { $sum: 1 } } },
+            ])
+            .toArray()
+        ).map((r) => [r._id as number, r.n as number])
+      : []
+  );
   const favorites = new Set<number>();
   if (ctx.userId) {
     const rows = await (await col('wishlist'))
@@ -229,11 +257,12 @@ export async function listingsOut(ctx: Ctx, listings: Doc[]): Promise<Doc[]> {
       })),
       latitude: coord(l.latitude),
       longitude: coord(l.longitude),
-      favorite_count: l.favorite_count ?? 0,
+      favorite_count: likeCounts.get(l._id) ?? 0,
       is_favorited: favorites.has(l._id),
       is_boosted: isBoosted(l),
       boost_expires_at: iso(l.boost_expires_at),
       views_count: l.views_count ?? 0,
+      ...(ownIds.includes(l._id) && { contacts_count: contactCounts.get(l._id) ?? 0 }),
       tags: book?.tags ?? [],
       created_at: iso(l.created_at),
       updated_at: iso(l.updated_at),

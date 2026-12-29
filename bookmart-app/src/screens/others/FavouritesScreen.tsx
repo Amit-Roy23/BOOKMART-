@@ -13,56 +13,38 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 const { width, height } = Dimensions.get("window");
 
-import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
-import { api } from "@/api/clients";
+import { useToggleLike, useWishlist } from "@/api/wishlist";
 import { BookCardSkeleton } from "@/components/skeleton/SkeletonLoader";
 
 const FavouritesScreen = () => {
   const insets = useSafeAreaInsets();
   const navigation = useNavigation<any>();
-  const queryClient = useQueryClient();
+  // Shared likes: removing here updates every other screen instantly (and vice versa)
+  const { entries, isLoading, refetch } = useWishlist();
+  const setLike = useToggleLike();
 
-  const {
-    data: wishlistData,
-    isLoading,
-    refetch,
-  } = useQuery({
-    queryKey: ["wishlist"],
-    queryFn: async () => {
-      const response = await api.get("/api/v1/marketplace/wishlist/");
-      return response.data;
-    },
-  });
+  const handleRemove = (listingId: string | number) => setLike(listingId, false);
 
-  const removeMutation = useMutation({
-    mutationFn: async (id: string) => {
-      await api.delete(`/api/v1/marketplace/wishlist/${id}/`);
-    },
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["wishlist"] });
-    },
-  });
-
-  const handleRemove = (id: string) => {
-    removeMutation.mutate(id);
-  };
-
-  const favourites = React.useMemo(() => {
-    if (!wishlistData?.results) return [];
-    return wishlistData.results.map((item: any) => ({
-      id: String(item.id),
-      listingId: item.listing.id,
-      title: item.listing.book.title,
-      author: item.listing.book.authors?.map((a: any) => a.name).join(", ") || "Unknown Author",
-      price: `₹${item.listing.price}`,
-      condition: item.listing.condition,
-      image:
-        item.listing.listing_images?.[0]?.image_url ||
-        item.listing.book.cover_url ||
-        "https://images.unsplash.com/photo-1543002588-bfa74002ed7e?w=120&auto=format&fit=crop",
-      distance: item.listing.distance_km ? `${item.listing.distance_km.toFixed(1)} km` : "Nearby",
-    }));
-  }, [wishlistData]);
+  const favourites = React.useMemo(
+    () =>
+      entries
+        // A like that is still saving has no book details yet; it appears once saved
+        .filter((item) => item.listing?.book)
+        .map((item) => ({
+          id: String(item.id),
+          listingId: item.listing.id,
+          title: item.listing.book.title,
+          author: item.listing.book.authors?.map((a: any) => a.name).join(", ") || "Unknown Author",
+          price: `₹${item.listing.price}`,
+          condition: item.listing.condition,
+          image:
+            item.listing.listing_images?.[0]?.image_url ||
+            item.listing.book.cover_url ||
+            "https://images.unsplash.com/photo-1543002588-bfa74002ed7e?w=120&auto=format&fit=crop",
+          distance: item.listing.distance_km ? `${item.listing.distance_km.toFixed(1)} km` : "Nearby",
+        })),
+    [entries]
+  );
 
   const renderEmptyState = () => (
     <View style={styles.emptyContainer}>
@@ -95,7 +77,7 @@ const FavouritesScreen = () => {
           </Text>
           <TouchableOpacity
             style={styles.heartBtn}
-            onPress={() => handleRemove(item.id)}
+            onPress={() => handleRemove(item.listingId)}
             hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
           >
             <Ionicons name="heart" size={22} color={COLORS.red} />

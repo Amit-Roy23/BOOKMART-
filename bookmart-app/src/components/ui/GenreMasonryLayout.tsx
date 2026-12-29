@@ -1,4 +1,5 @@
-import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useLike } from "@/hooks/useLike";
+import { useInfiniteQuery } from "@tanstack/react-query";
 import { api } from "@/api/clients";
 
 import { COLORS } from "@/constants/colors";
@@ -10,7 +11,7 @@ import { router, useNavigation } from "expo-router";
 import { FlashList } from "@shopify/flash-list";
 import { Image } from "expo-image";
 import { StatusBar } from "expo-status-bar";
-import React, { memo, useCallback, useMemo, useState } from "react";
+import React, { memo, useMemo } from "react";
 import { ActivityIndicator, FlatList, StyleSheet, Text, TouchableOpacity, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import HeartBurst from "./HeartBrust";
@@ -24,54 +25,8 @@ interface GenreMasonryLayoutProps {
 }
 
 const MasonryBookCard = memo(({ book, navigation }: { book: any; navigation: any }) => {
-  const queryClient = useQueryClient();
-  const [showBurst, setShowBurst] = useState(false);
-
-  const { data: wishlistData } = useQuery({
-    queryKey: ["wishlist"],
-    queryFn: async () => {
-      try {
-        const response = await api.get("/api/v1/marketplace/wishlist/");
-        const data = response.data;
-        if (Array.isArray(data)) return data;
-        if (Array.isArray(data?.results)) return data.results;
-        return [];
-      } catch {
-        return [];
-      }
-    },
-  });
-
-  const wishlistEntry = useMemo(() => {
-    if (!Array.isArray(wishlistData)) return null;
-    return wishlistData.find((w: any) => {
-      const listingId = w?.listing?.id ?? w?.listing;
-      return String(listingId) === String(book?.id);
-    });
-  }, [wishlistData, book?.id]);
-
-  const isLiked = !!wishlistEntry;
-
-  const toggleWishlistMutation = useMutation({
-    mutationFn: async () => {
-      if (isLiked && wishlistEntry?.id) {
-        await api.delete(`/api/v1/marketplace/wishlist/${wishlistEntry.id}/`);
-      } else {
-        await api.post("/api/v1/marketplace/wishlist/", { listing: book.id });
-      }
-    },
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["wishlist"] });
-    },
-  });
-
-  const toggleLike = useCallback(() => {
-    if (!isLiked) {
-      setShowBurst(true);
-      setTimeout(() => setShowBurst(false), 600);
-    }
-    toggleWishlistMutation.mutate();
-  }, [isLiked, toggleWishlistMutation]);
+  // Shared like state: the heart turns green instantly and is saved in the background
+  const { liked: isLiked, toggle: toggleLike, burst: showBurst } = useLike(book?.id);
 
   return (
     <TouchableOpacity

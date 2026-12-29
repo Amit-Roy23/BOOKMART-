@@ -1,5 +1,4 @@
-import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
-import { api } from "@/api/clients";
+import { useLike } from "@/hooks/useLike";
 
 import { COLORS } from "@/constants/colors";
 import { FONTS } from "@/constants/fonts";
@@ -8,7 +7,7 @@ import { rem } from "@/utils/responsive";
 import { Ionicons } from "@expo/vector-icons";
 import * as Haptics from "expo-haptics";
 import { Image } from "expo-image";
-import React, { memo, useCallback, useState, useMemo } from "react";
+import React, { memo, useCallback } from "react";
 import { Dimensions, StyleSheet, Text, TouchableOpacity, View } from "react-native";
 import HeartBurst from "./HeartBrust";
 
@@ -39,48 +38,15 @@ interface NearestBooksProps {
 interface BookCardProps {
   item: NearestBookItem;
   onPress?: (item: NearestBookItem) => void;
-  isLiked: boolean;
-  wishlistId?: string | number;
 }
 
-const BookCard = memo(({ item, onPress, isLiked, wishlistId }: BookCardProps) => {
-  const queryClient = useQueryClient();
-  const [showBurst, setShowBurst] = useState(false);
+const BookCard = memo(({ item, onPress }: BookCardProps) => {
+  const { liked: isLiked, toggle: toggleLike, burst: showBurst } = useLike(item.id);
 
   const handlePress = useCallback(() => {
-    try {
-      Haptics.selectionAsync();
-    } catch {}
+    Haptics.selectionAsync().catch(() => {});
     onPress?.(item);
   }, [item, onPress]);
-
-  const toggleWishlistMutation = useMutation({
-    mutationFn: async () => {
-      if (isLiked && wishlistId) {
-        await api.delete(`/api/v1/marketplace/wishlist/${wishlistId}/`);
-      } else {
-        await api.post("/api/v1/marketplace/wishlist/", { listing: item.id });
-      }
-    },
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["wishlist"] });
-    },
-  });
-
-  const toggleLike = useCallback(() => {
-    if (!isLiked) {
-      try {
-        Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
-      } catch {}
-      setShowBurst(true);
-      setTimeout(() => setShowBurst(false), 600);
-    } else {
-      try {
-        Haptics.selectionAsync();
-      } catch {}
-    }
-    toggleWishlistMutation.mutate();
-  }, [isLiked, toggleWishlistMutation]);
 
   return (
     <TouchableOpacity activeOpacity={0.85} onPress={handlePress} style={styles.card}>
@@ -128,34 +94,6 @@ const BookCard = memo(({ item, onPress, isLiked, wishlistId }: BookCardProps) =>
 });
 
 const NearestBooks: React.FC<NearestBooksProps> = memo(({ books, onBookPress, onSeeAllPress }) => {
-  const { data: wishlistData } = useQuery({
-    queryKey: ["wishlist"],
-    queryFn: async () => {
-      try {
-        const response = await api.get("/api/v1/marketplace/wishlist/");
-        const data = response.data;
-        if (Array.isArray(data)) return data;
-        if (Array.isArray(data?.results)) return data.results;
-        return [];
-      } catch {
-        return [];
-      }
-    },
-  });
-
-  const wishlistMap = useMemo(() => {
-    const map = new Map<string, string | number>();
-    if (Array.isArray(wishlistData)) {
-      wishlistData.forEach((w: any) => {
-        const listingId = w?.listing?.id ?? w?.listing;
-        if (listingId !== undefined && listingId !== null) {
-          map.set(String(listingId), w.id);
-        }
-      });
-    }
-    return map;
-  }, [wishlistData]);
-
   if (!books || books.length === 0) return null;
 
   return (
@@ -173,13 +111,7 @@ const NearestBooks: React.FC<NearestBooksProps> = memo(({ books, onBookPress, on
       {/* Grid */}
       <View style={styles.grid}>
         {books.map((book) => (
-          <BookCard
-            key={book.id}
-            item={book}
-            onPress={onBookPress}
-            isLiked={wishlistMap.has(String(book.id))}
-            wishlistId={wishlistMap.get(String(book.id))}
-          />
+          <BookCard key={book.id} item={book} onPress={onBookPress} />
         ))}
       </View>
     </View>

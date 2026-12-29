@@ -1,3 +1,4 @@
+import { recordActivity, syncFavoriteCounts, type ActivityField } from '../likes';
 import { env } from '../env';
 import { randomUUID } from 'crypto';
 import { col, icontains, nextId, type Doc } from '../db';
@@ -294,6 +295,7 @@ async function retrieveListing(ctx: Ctx) {
   if (listing.seller_id !== ctx.userId) {
     await listings.updateOne({ _id: listing._id }, { $inc: { views_count: 1 } });
     listing.views_count = (listing.views_count ?? 0) + 1;
+    await recordActivity(listing, 'views');
   }
   return json(await listingOut(ctx, listing));
 }
@@ -636,8 +638,15 @@ async function addWishlist(ctx: Ctx) {
   const listing = await (await col('listings')).findOne({ _id: listingId as never });
   if (!listing) throw badRequest({ listing: `Invalid pk "${listingId}" - object does not exist.` });
   const wishlist = await col('wishlist');
-  if (await wishlist.findOne({ user_id: user._id, listing_id: listingId })) {
-    throw badRequest('This book listing is already in your wishlist.');
+  // Liking twice (double tap, retry after a lost reply) returns the existing like.
+  const existing = await wishlist.findOne({ user_id: user._id, listing_id: listingId });
+  if (existing) {
+    return json({
+      id: existing._id,
+      listing: listingId,
+      created_at: existing.created_at,
+      favorite_count: listing.favorite_count ?? 0,
+    });
   }
   const row = {
     _id: await nextId('wishlist'),
@@ -645,10 +654,16 @@ async function addWishlist(ctx: Ctx) {
     listing_id: listingId,
     created_at: new Date(),
   };
-  await wishlist.insertOne(row as never);
-  await (
-    await col('listings')
-  ).updateOne({ _id: listingId as never }, { $inc: { favorite_count: 1 } });
+  try {
+    await wishlist.insertOne(row as never);
+  } catch (e) {
+    // Two taps raced: the unique index kept one like; return it.
+    if ((e as { code?: number }).code !== 11000) throw e;
+    const won = await wishlist.findOne({ user_id: user._id, listing_id: listingId });
+    return json({ id: won?._id, listing: listingId, created_at: won?.created_at });
+  }
+  const counts = await syncFavoriteCounts([listingId]);
+  await recordActivity(listing, 'likes');
   const book = await (await col('books')).findOne({ _id: listing.book_id });
   await notify({
     userId: listing.seller_id,
@@ -658,7 +673,15 @@ async function addWishlist(ctx: Ctx) {
     listingId,
     triggerUserId: user._id,
   });
-  return json({ id: row._id, listing: listingId, created_at: row.created_at }, 201);
+  return json(
+    {
+      id: row._id,
+      listing: listingId,
+      created_at: row.created_at,
+      favorite_count: counts?.get(listingId) ?? 1,
+    },
+    201
+  );
 }
 
 async function wishlistEntry(ctx: Ctx) {
@@ -668,12 +691,7 @@ async function wishlistEntry(ctx: Ctx) {
   if (!row) throw notFound();
   if (ctx.method === 'DELETE') {
     await wishlist.deleteOne({ _id: row._id });
-    await (
-      await col('listings')
-    ).updateOne(
-      { _id: row.listing_id, favorite_count: { $gt: 0 } },
-      { $inc: { favorite_count: -1 } }
-    );
+    await syncFavoriteCounts([row.listing_id]);
     return json(null, 204);
   }
   const listing = await (await col('listings')).findOne({ _id: row.listing_id });
@@ -699,7 +717,11 @@ async function listNotifications(ctx: Ctx) {
       .toArray(),
     notifications.countDocuments({ user_id: user._id }),
   ]);
-  return json(paginated(ctx, await notificationsOut(ctx, items), count, page, size));
+  const unread = await notifications.countDocuments({ user_id: user._id, is_read: false });
+  return json({
+    ...paginated(ctx, await notificationsOut(ctx, items), count, page, size),
+    unread_count: unread,
+  });
 }
 
 async function updateNotification(ctx: Ctx) {
@@ -787,6 +809,7 @@ async function createContact(ctx: Ctx) {
     created_at: new Date(),
   };
   await (await col('contacts')).insertOne(doc as never);
+  if (dealType === 'BOUGHT' && listing) await recordActivity(listing, 'contacts');
   if (dealType === 'BOUGHT' && listing) {
     await notify({
       userId: listing.seller_id,
@@ -798,6 +821,73 @@ async function createContact(ctx: Ctx) {
     });
   }
   return json(contactOut(doc), 201);
+}
+
+// ── Seller analytics: real activity over time ──────────────
+
+const IST_OFFSET_MS = 330 * 60_000; // labels in India time
+const DAY_MS = 86_400_000;
+const WEEKDAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+
+async function sellerAnalytics(ctx: Ctx) {
+  const user = await ctx.user();
+  const metric = oneOf(
+    ctx.query.get('metric') ?? 'views',
+    ['views', 'likes', 'contacts'] as const,
+    'metric'
+  );
+  const timeframe = oneOf(
+    ctx.query.get('timeframe') ?? 'weekly',
+    ['daily', 'weekly', 'monthly'] as const,
+    'timeframe'
+  );
+  const now = Date.now();
+  // Buckets, oldest first: last 24 h in 4-hour blocks, last 7 days, or last 4 weeks.
+  const istNow = now + IST_OFFSET_MS;
+  const todayStart = istNow - (istNow % DAY_MS) - IST_OFFSET_MS; // midnight IST, as UTC ms
+  let buckets: { label: string; from: number; to: number }[];
+  if (timeframe === 'daily') {
+    const hourStart = now - (now % 3_600_000);
+    buckets = Array.from({ length: 6 }, (_, i) => {
+      const to = hourStart + 3_600_000 - (5 - i) * 4 * 3_600_000;
+      const from = to - 4 * 3_600_000;
+      const h = new Date(to + IST_OFFSET_MS).getUTCHours();
+      const label = `${h % 12 || 12} ${h < 12 ? 'AM' : 'PM'}`;
+      return { label, from, to };
+    });
+  } else if (timeframe === 'weekly') {
+    buckets = Array.from({ length: 7 }, (_, i) => {
+      const from = todayStart - (6 - i) * DAY_MS;
+      return {
+        label: WEEKDAYS[new Date(from + IST_OFFSET_MS).getUTCDay()],
+        from,
+        to: from + DAY_MS,
+      };
+    });
+  } else {
+    buckets = Array.from({ length: 4 }, (_, i) => {
+      const to = todayStart + DAY_MS - (3 - i) * 7 * DAY_MS;
+      return { label: `Week ${i + 1}`, from: to - 7 * DAY_MS, to };
+    });
+  }
+  const rows = await (
+    await col('listing_activity')
+  )
+    .find({
+      seller_id: user._id,
+      hour: { $gte: new Date(buckets[0].from), $lt: new Date(now + 3_600_000) },
+    } as never)
+    .toArray();
+  const series = buckets.map((b) => ({
+    label: b.label,
+    value: rows
+      .filter((r) => {
+        const t = new Date(r.hour).getTime();
+        return t >= b.from && t < b.to;
+      })
+      .reduce((n, r) => n + ((r[metric as ActivityField] as number) ?? 0), 0),
+  }));
+  return json({ metric, timeframe, series, total: series.reduce((n, p) => n + p.value, 0) });
 }
 
 export const marketplaceRoutes: Route[] = [
@@ -820,6 +910,7 @@ export const marketplaceRoutes: Route[] = [
   ['POST', '/marketplace/notifications/read-all', readAllNotifications],
   ['PATCH', '/marketplace/notifications/:id', updateNotification],
   ['PUT', '/marketplace/notifications/:id', updateNotification],
+  ['GET', '/marketplace/analytics', sellerAnalytics],
   ['GET', '/marketplace/contacts', listContacts],
   ['POST', '/marketplace/contacts', createContact],
 ];

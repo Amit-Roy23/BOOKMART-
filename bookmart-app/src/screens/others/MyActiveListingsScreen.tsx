@@ -110,9 +110,9 @@ export default function MyActiveListingsScreen() {
         item.listing_images?.[0]?.image_url ||
         item.book.cover_url ||
         "https://images.unsplash.com/photo-1543002588-bfa74002ed7e?w=400&h=600&fit=crop",
-      views: 12, // Analytics metrics can fall back or be mock
-      likes: 3,
-      chats: 2,
+      views: item.views_count || 0,
+      likes: item.favorite_count || 0,
+      chats: item.contacts_count || 0,
     }));
   }, [listingsData]);
 

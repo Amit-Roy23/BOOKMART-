@@ -144,6 +144,19 @@ const wrap = (i: number) => ((i % N) + N) % N;
 
 // ── Cover data ────────────────────────────────────────────────────────────────
 
+const olCover = (isbn: string) => `https://covers.openlibrary.org/b/isbn/${isbn}-L.jpg?default=false`;
+/** A recognisable book for each category, used until that category has covers of its own. */
+const DEFAULT_COVERS: Record<string, string> = {
+  fiction: olCover("9780062315007"), // The Alchemist
+  academic: olCover("9780262033848"), // Introduction to Algorithms
+  "self-help": olCover("9780735211292"), // Atomic Habits
+  biography: olCover("9788173711466"), // Wings of Fire
+  business: olCover("9781612680194"), // Rich Dad Poor Dad
+  literature: olCover("9780141439518"), // Pride and Prejudice
+  comics: olCover("9781401245252"), // Watchmen
+  others: olCover("9780062316097"), // Sapiens
+};
+
 type GenreCover = { slug: string; cover_url: string | null; total_books_count: number };
 
 /** slug -> cover image of that category's most listed book. */
@@ -175,6 +188,7 @@ const BookCard = memo(function BookCard({
   onPress: (index: number) => void;
 }) {
   const [failed, setFailed] = useState(false);
+  useEffect(() => setFailed(false), [cover]); // a new cover gets a fresh try
   const center = offsetOf(index);
 
   const cardStyle = useAnimatedStyle(() => {
@@ -244,7 +258,12 @@ type GenreSectionProps = {
 
 const GenreSection = memo(({ onOpen, covers: coversProp }: GenreSectionProps = {}) => {
   const marketCovers = useCategoryCovers();
-  const covers = coversProp ?? marketCovers;
+  // Every card shows a real book: the caller's covers (store books) first, then the covers of
+  // books listed in that category, then a well-known book of that kind.
+  const coverFor = useCallback(
+    (id: string) => coversProp?.get(id) ?? marketCovers.get(id) ?? DEFAULT_COVERS[id],
+    [coversProp, marketCovers]
+  );
   const listRef = useAnimatedRef<Animated.ScrollView>();
   const scrollX = useSharedValue(offsetOf(MIDDLE));
   const [active, setActive] = useState(0); // index into CATEGORIES
@@ -353,14 +372,7 @@ const GenreSection = memo(({ onOpen, covers: coversProp }: GenreSectionProps = {
         }}
       >
         {LOOP.map(({ item, key }, index) => (
-          <BookCard
-            key={key}
-            item={item}
-            index={index}
-            cover={covers.get(item.id)}
-            scrollX={scrollX}
-            onPress={onPress}
-          />
+          <BookCard key={key} item={item} index={index} cover={coverFor(item.id)} scrollX={scrollX} onPress={onPress} />
         ))}
       </Animated.ScrollView>
     </View>
