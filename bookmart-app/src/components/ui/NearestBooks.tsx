@@ -7,14 +7,17 @@ import { rem } from "@/utils/responsive";
 import { Ionicons } from "@expo/vector-icons";
 import * as Haptics from "expo-haptics";
 import { Image } from "expo-image";
-import React, { memo, useCallback } from "react";
-import { Dimensions, StyleSheet, Text, TouchableOpacity, View } from "react-native";
+import React, { memo, useCallback, useState } from "react";
+import { Dimensions, type LayoutChangeEvent, StyleSheet, Text, TouchableOpacity, View } from "react-native";
 import HeartBurst from "./HeartBrust";
 
 const { width: SCREEN_WIDTH } = Dimensions.get("window");
 const HORIZONTAL_PADDING = SPACING.lg;
 const COLUMN_GAP = rem(0.5);
-const CARD_WIDTH = (SCREEN_WIDTH - HORIZONTAL_PADDING * 2 - COLUMN_GAP * 2) / 3;
+const COLUMNS = 3;
+/** Card width for a row of 3, rounded down so 3 always fit (exact fractions wrap on some phones). */
+const cardWidthFor = (rowWidth: number) => Math.floor((rowWidth - COLUMN_GAP * (COLUMNS - 1)) / COLUMNS) - 0.5;
+const INITIAL_CARD_WIDTH = cardWidthFor(SCREEN_WIDTH - HORIZONTAL_PADDING * 2);
 
 export interface NearestBookItem {
   id: string;
@@ -38,9 +41,10 @@ interface NearestBooksProps {
 interface BookCardProps {
   item: NearestBookItem;
   onPress?: (item: NearestBookItem) => void;
+  width: number;
 }
 
-const BookCard = memo(({ item, onPress }: BookCardProps) => {
+const BookCard = memo(({ item, onPress, width }: BookCardProps) => {
   const { liked: isLiked, toggle: toggleLike, burst: showBurst } = useLike(item.id);
 
   const handlePress = useCallback(() => {
@@ -49,7 +53,7 @@ const BookCard = memo(({ item, onPress }: BookCardProps) => {
   }, [item, onPress]);
 
   return (
-    <TouchableOpacity activeOpacity={0.85} onPress={handlePress} style={styles.card}>
+    <TouchableOpacity activeOpacity={0.85} onPress={handlePress} style={[styles.card, { width }]}>
       <View style={styles.coverContainer}>
         <Image
           source={{ uri: item.coverUri }}
@@ -94,6 +98,13 @@ const BookCard = memo(({ item, onPress }: BookCardProps) => {
 });
 
 const NearestBooks: React.FC<NearestBooksProps> = memo(({ books, onBookPress, onSeeAllPress }) => {
+  // Size cards from the grid's real width (not the screen width at start-up)
+  const [cardWidth, setCardWidth] = useState(INITIAL_CARD_WIDTH);
+  const onGridLayout = useCallback((e: LayoutChangeEvent) => {
+    const w = cardWidthFor(e.nativeEvent.layout.width);
+    if (w > 0) setCardWidth((prev) => (Math.abs(prev - w) > 0.25 ? w : prev));
+  }, []);
+
   if (!books || books.length === 0) return null;
 
   return (
@@ -109,9 +120,9 @@ const NearestBooks: React.FC<NearestBooksProps> = memo(({ books, onBookPress, on
       </View>
 
       {/* Grid */}
-      <View style={styles.grid}>
+      <View style={styles.grid} onLayout={onGridLayout}>
         {books.map((book) => (
-          <BookCard key={book.id} item={book} onPress={onBookPress} />
+          <BookCard key={book.id} item={book} onPress={onBookPress} width={cardWidth} />
         ))}
       </View>
     </View>
@@ -148,7 +159,6 @@ const styles = StyleSheet.create({
     gap: COLUMN_GAP,
   },
   card: {
-    width: CARD_WIDTH,
     backgroundColor: COLORS.white,
     borderRadius: rem(0.75),
     borderWidth: 1,

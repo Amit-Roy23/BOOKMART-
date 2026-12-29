@@ -11,7 +11,8 @@ import { NearestBookItem } from "../ui/NearestBooks";
 const { width: SCREEN_WIDTH } = Dimensions.get("window");
 const HORIZONTAL_PADDING = SPACING.lg;
 const COLUMN_GAP = rem(0.5);
-const CARD_WIDTH = (SCREEN_WIDTH - HORIZONTAL_PADDING * 2 - COLUMN_GAP * 2) / 3;
+// Rounded down so 3 cards always fit in a row (exact fractions wrap to 2 on some phones)
+const CARD_WIDTH = Math.floor((SCREEN_WIDTH - HORIZONTAL_PADDING * 2 - COLUMN_GAP * 2) / 3) - 1;
 
 interface PeopleViewingProps {
   title?: string;
