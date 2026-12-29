@@ -1,3 +1,4 @@
+import { useLike } from "@/hooks/useLike";
 import { api } from "@/api/clients";
 import { COLORS } from "@/constants/colors";
 import { FONTS } from "@/constants/fonts";
@@ -80,8 +81,6 @@ const BookDetailsScreen = () => {
   const navigation = useNavigation<any>();
   const route = useRoute<any>();
   const queryClient = useQueryClient();
-
-  const [showBurst, setShowBurst] = useState(false);
   const [newReviewText, setNewReviewText] = useState("");
   const [newReviewRating, setNewReviewRating] = useState(0);
   const [activeImageIndex, setActiveImageIndex] = useState(0);
@@ -218,65 +217,8 @@ const BookDetailsScreen = () => {
     };
   }, [startAutoSlide]);
 
-  // Load wishlist
-  const { data: wishlistData, refetch: refetchWishlist } = useQuery({
-    queryKey: ["wishlist"],
-    queryFn: async () => {
-      try {
-        const response = await api.get("/api/v1/marketplace/wishlist/");
-        const data = response.data;
-        if (Array.isArray(data)) return data;
-        if (Array.isArray(data?.results)) return data.results;
-        return [];
-      } catch {
-        return [];
-      }
-    },
-  });
-
-  const isFavorite = useMemo(() => {
-    if (!Array.isArray(wishlistData) || !listingId) return false;
-    return wishlistData.some((w: any) => {
-      const lid = w?.listing?.id ?? w?.listing;
-      return String(lid) === String(listingId);
-    });
-  }, [wishlistData, listingId]);
-
-  const wishlistId = useMemo(() => {
-    if (!Array.isArray(wishlistData) || !listingId) return null;
-    const found = wishlistData.find((w: any) => {
-      const lid = w?.listing?.id ?? w?.listing;
-      return String(lid) === String(listingId);
-    });
-    return found ? found.id : null;
-  }, [wishlistData, listingId]);
-
-  const toggleWishlistMutation = useMutation({
-    mutationFn: async () => {
-      if (isFavorite && wishlistId) {
-        await api.delete(`/api/v1/marketplace/wishlist/${wishlistId}/`);
-      } else {
-        await api.post("/api/v1/marketplace/wishlist/", { listing: listingId });
-      }
-    },
-    onSuccess: () => {
-      refetchWishlist();
-      queryClient.invalidateQueries({ queryKey: ["wishlist"] });
-    },
-  });
-
-  const handleFavorite = () => {
-    toggleWishlistMutation.mutate();
-    if (!isFavorite) {
-      Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
-      setShowBurst(true);
-      setTimeout(() => {
-        setShowBurst(false);
-      }, 700);
-    } else {
-      Haptics.selectionAsync();
-    }
-  };
+  // Shared like state: the heart turns green instantly and is saved in the background
+  const { liked: isFavorite, toggle: handleFavorite, burst: showBurst } = useLike(listingId);
 
   // Log contact
   const logContactMutation = useMutation({

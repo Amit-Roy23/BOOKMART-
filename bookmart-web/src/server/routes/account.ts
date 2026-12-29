@@ -1,3 +1,4 @@
+import { syncFavoriteCounts } from '../likes';
 import { checkPassword } from '../auth';
 import { col, type Doc } from '../db';
 import { badRequest, json, trimmed, type Ctx } from '../http';
@@ -85,11 +86,15 @@ async function deleteAccount(ctx: Ctx) {
   for (const l of mine) for (const img of l.images ?? []) await deleteImage(img.path);
   const listingIds = mine.map((l) => l._id);
   await listings.deleteMany({ seller_id: uid } as never);
-  await (
-    await col('wishlist')
-  ).deleteMany({
+  const wishlist = await col('wishlist');
+  // Books this user had liked lose one like each: recount them so the numbers stay true.
+  const likedElsewhere = (await wishlist.distinct('listing_id', { user_id: uid } as never)).filter(
+    (id) => !listingIds.includes(id)
+  );
+  await wishlist.deleteMany({
     $or: [{ user_id: uid }, { listing_id: { $in: listingIds } }],
   } as never);
+  await syncFavoriteCounts(likedElsewhere as number[]);
 
   // Seller store: close it, archive every offer, drop private documents and payout details.
   const sellers = await col('sellers');

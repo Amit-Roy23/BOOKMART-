@@ -128,6 +128,8 @@ async function setupDatabase(db: Db): Promise<void> {
     db.collection('listings').createIndex({ book_id: 1 }),
     db.collection('listings').createIndex({ location: '2dsphere' }),
     db.collection('wishlist').createIndex({ user_id: 1, listing_id: 1 }, { unique: true }),
+    db.collection('listing_activity').createIndex({ seller_id: 1, hour: 1 }),
+    db.collection('listing_activity').createIndex({ listing_id: 1, hour: 1 }, { unique: true }),
     db.collection('notifications').createIndex({ user_id: 1, created_at: -1 }),
     db.collection('contacts').createIndex({ user_id: 1, created_at: -1 }),
     db.collection('requirements').createIndex({ status: 1, created_at: -1 }),

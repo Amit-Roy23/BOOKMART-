@@ -61,87 +61,55 @@ const AnalyticsScreen = () => {
     enabled: !!userProfile?.user_id,
   });
 
+  // Real activity over time, recorded by the server as it happens
+  const METRIC_PARAM: Record<MetricType, string> = { views: "views", clicks: "likes", waContacts: "contacts" };
+  const { data: activity, refetch: refetchActivity } = useQuery({
+    queryKey: ["analytics", METRIC_PARAM[selectedMetric], selectedTimeframe],
+    queryFn: async () =>
+      (
+        await api.get("/api/v1/marketplace/analytics/", {
+          params: { metric: METRIC_PARAM[selectedMetric], timeframe: selectedTimeframe },
+        })
+      ).data as { series: { label: string; value: number }[]; total: number },
+    enabled: !!userProfile?.user_id,
+    placeholderData: (prev) => prev,
+  });
   useFocusEffect(
     useCallback(() => {
       refetchListings();
       refetchProfile();
-    }, [refetchListings, refetchProfile])
+      refetchActivity();
+    }, [refetchListings, refetchProfile, refetchActivity])
   );
 
   const onRefresh = useCallback(async () => {
     setRefreshing(true);
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
     try {
-      await Promise.all([refetchListings(), refetchProfile()]);
+      await Promise.all([refetchListings(), refetchProfile(), refetchActivity()]);
     } catch (err) {
       console.log("Error refreshing analytics:", err);
     } finally {
       setRefreshing(false);
     }
-  }, [refetchListings, refetchProfile]);
+  }, [refetchListings, refetchProfile, refetchActivity]);
 
   const myListings = useMemo(() => {
     if (!listingsData?.results || !userProfile?.user_id) return [];
     return listingsData.results.filter((item: any) => item.seller.id === userProfile.user_id);
   }, [listingsData, userProfile]);
 
+  // Real totals from the server: views, likes ("Interested") and buyers who contacted you
   const stats = useMemo(() => {
-    const views = myListings.reduce((sum: number, item: any) => sum + (item.views_count || 0), 0);
-    // Dynamic proxies representing clicks and WhatsApp contacts based on views conversion
-    const clicks = Math.round(views * 0.4);
-    const waContacts = Math.round(views * 0.1);
-
+    const sum = (field: string) => myListings.reduce((n: number, item: any) => n + (Number(item[field]) || 0), 0);
     return {
-      views: {
-        total: views,
-        trend: views > 0 ? "+12%" : "0%",
-      },
-      clicks: {
-        total: clicks,
-        trend: clicks > 0 ? "+8%" : "0%",
-      },
-      waContacts: {
-        total: waContacts,
-        trend: waContacts > 0 ? "+21%" : "0%",
-      },
+      views: { total: sum("views_count") },
+      clicks: { total: sum("favorite_count") },
+      waContacts: { total: sum("contacts_count") },
     };
   }, [myListings]);
 
-  const activeMetricTotal = useMemo(() => {
-    return stats[selectedMetric].total;
-  }, [stats, selectedMetric]);
-
-  const chartData = useMemo(() => {
-    const totalVal = activeMetricTotal;
-    const base = Math.max(1, Math.round(totalVal / 6));
-    if (selectedTimeframe === "daily") {
-      return [
-        { label: "4 AM", value: Math.round(base * 0.2) },
-        { label: "8 AM", value: Math.round(base * 0.5) },
-        { label: "12 PM", value: Math.round(base * 0.8) },
-        { label: "4 PM", value: Math.round(base * 1.2) },
-        { label: "8 PM", value: Math.round(base * 0.6) },
-        { label: "12 AM", value: Math.round(base * 0.3) },
-      ];
-    } else if (selectedTimeframe === "weekly") {
-      return [
-        { label: "Mon", value: Math.round(base * 0.8) },
-        { label: "Tue", value: Math.round(base * 1.1) },
-        { label: "Wed", value: Math.round(base * 0.9) },
-        { label: "Thu", value: Math.round(base * 1.4) },
-        { label: "Fri", value: Math.round(base * 1.2) },
-        { label: "Sat", value: Math.round(base * 1.8) },
-        { label: "Sun", value: Math.round(base * 1.5) },
-      ];
-    } else {
-      return [
-        { label: "Week1", value: Math.round(totalVal * 0.15) },
-        { label: "Week2", value: Math.round(totalVal * 0.3) },
-        { label: "Week3", value: Math.round(totalVal * 0.25) },
-        { label: "Week4", value: Math.round(totalVal * 0.3) },
-      ];
-    }
-  }, [activeMetricTotal, selectedTimeframe]);
+  const chartData = useMemo(() => activity?.series ?? [], [activity]);
 
   const maxValue = Math.max(1, ...chartData.map((item) => item.value));
   const data = chartData.map((item) => ({
@@ -163,10 +131,9 @@ const AnalyticsScreen = () => {
           item.book.cover_url ||
           "https://images.unsplash.com/photo-1543002588-bfa74002ed7e?w=120&auto=format&fit=crop",
         views: item.views_count || 0,
-        clicks: Math.round((item.views_count || 0) * 0.4),
-        waContacts: Math.round((item.views_count || 0) * 0.1),
+        clicks: item.favorite_count || 0,
+        waContacts: item.contacts_count || 0,
         earnings: parseFloat(item.price),
-        trend: "up",
       }));
   }, [myListings]);
 
@@ -239,7 +206,6 @@ const AnalyticsScreen = () => {
                   size={16}
                   color={selectedMetric === "views" ? COLORS.primary : COLORS.textMuted}
                 />
-                <Text style={styles.trendText}>{stats.views.trend}</Text>
               </View>
               <Text style={styles.summaryCardValue}>{stats.views.total}</Text>
               <Text style={styles.summaryCardLabel}>Total Views</Text>
@@ -256,7 +222,6 @@ const AnalyticsScreen = () => {
                   size={16}
                   color={selectedMetric === "clicks" ? COLORS.primary : COLORS.textMuted}
                 />
-                <Text style={styles.trendText}>{stats.clicks.trend}</Text>
               </View>
               <Text style={styles.summaryCardValue}>{stats.clicks.total}</Text>
               <Text style={styles.summaryCardLabel}>Interested</Text>
@@ -273,7 +238,6 @@ const AnalyticsScreen = () => {
                   size={16}
                   color={selectedMetric === "waContacts" ? COLORS.primary : COLORS.textMuted}
                 />
-                <Text style={styles.trendText}>{stats.waContacts.trend}</Text>
               </View>
               <Text style={styles.summaryCardValue}>{stats.waContacts.total}</Text>
               <Text style={styles.summaryCardLabel}>WA Contact</Text>
@@ -436,23 +400,6 @@ const AnalyticsScreen = () => {
                       <Text style={styles.earningsText}>
                         ₹ <Text style={{ fontWeight: "bold" }}>{book.earnings}</Text>
                       </Text>
-                      <View style={styles.trendRow}>
-                        <Feather
-                          name={book.trend === "up" ? "trending-up" : "trending-down"}
-                          size={14}
-                          color={book.trend === "up" ? COLORS.primary : COLORS.red}
-                        />
-                        <Text
-                          style={[
-                            styles.trendLabel,
-                            {
-                              color: book.trend === "up" ? COLORS.primary : COLORS.red,
-                            },
-                          ]}
-                        >
-                          {book.trend === "up" ? "Up" : "Down"}
-                        </Text>
-                      </View>
                     </View>
                   </TouchableOpacity>
                 ))
@@ -510,11 +457,6 @@ const styles = StyleSheet.create({
     justifyContent: "space-between",
     alignItems: "center",
     marginBottom: rem(0.375),
-  },
-  trendText: {
-    fontSize: rem(0.625),
-    fontFamily: FONTS.manrope.semibold,
-    color: COLORS.primary,
   },
   summaryCardValue: {
     fontSize: rem(1.25),
@@ -716,16 +658,6 @@ const styles = StyleSheet.create({
     fontFamily: FONTS.manrope.medium,
     fontSize: rem(0.75),
     color: COLORS.text,
-  },
-  trendRow: {
-    flexDirection: "row",
-    alignItems: "center",
-    marginTop: 2,
-  },
-  trendLabel: {
-    fontSize: rem(0.625),
-    fontFamily: FONTS.manrope.semibold,
-    marginLeft: 2,
   },
   emptyContainer: {
     paddingVertical: 30,
