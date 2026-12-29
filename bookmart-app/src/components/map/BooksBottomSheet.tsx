@@ -13,7 +13,10 @@ interface NearestBook {
   condition?: string;
 }
 import React, { useCallback, useEffect, useRef } from "react";
-import { FlatList, Platform, StyleSheet } from "react-native";
+import { Ionicons } from "@expo/vector-icons";
+import { FONTS } from "@/constants/fonts";
+import { rem } from "@/utils/responsive";
+import { FlatList, Platform, StyleSheet, Text, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import BookMapCard from "./BookMapCard";
 
@@ -24,6 +27,8 @@ interface BooksBottomSheetProps {
   userLocation: { latitude: number; longitude: number } | null;
   visible: boolean;
   onClose: () => void;
+  /** Message above the list: loading, nothing found, or "showing books further away". */
+  notice?: string | null;
 }
 
 const BooksBottomSheet: React.FC<BooksBottomSheetProps> = ({
@@ -33,6 +38,7 @@ const BooksBottomSheet: React.FC<BooksBottomSheetProps> = ({
   userLocation,
   visible,
   onClose,
+  notice,
 }) => {
   const insets = useSafeAreaInsets();
   const flatListRef = useRef<FlatList<NearestBook>>(null);
@@ -73,6 +79,18 @@ const BooksBottomSheet: React.FC<BooksBottomSheetProps> = ({
         keyExtractor={(item) => item.id}
         contentContainerStyle={[styles.listContent, { paddingBottom: insets.bottom + SPACING.xl }]}
         renderItem={renderItem}
+        ListHeaderComponent={
+          notice ? (
+            <View style={styles.notice}>
+              <Ionicons
+                name={books.length ? "information-circle-outline" : "book-outline"}
+                size={18}
+                color={COLORS.primary}
+              />
+              <Text style={styles.noticeText}>{notice}</Text>
+            </View>
+          ) : undefined
+        }
         initialNumToRender={5}
         maxToRenderPerBatch={10}
         windowSize={5}
@@ -98,5 +116,22 @@ const styles = StyleSheet.create({
   listContent: {
     paddingHorizontal: SPACING.lg,
     paddingTop: SPACING.md,
+  },
+  notice: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 8,
+    backgroundColor: "#E6F4F4",
+    borderRadius: 12,
+    paddingHorizontal: SPACING.md,
+    paddingVertical: SPACING.sm + 2,
+    marginBottom: SPACING.md,
+  },
+  noticeText: {
+    flex: 1,
+    fontFamily: FONTS.manrope.medium,
+    fontSize: rem(0.8),
+    color: COLORS.text,
+    lineHeight: rem(1.15),
   },
 });

@@ -1,49 +1,15 @@
 import { Ionicons } from "@expo/vector-icons";
 import { Image } from "expo-image";
 import { router } from "expo-router";
-import * as Haptics from "expo-haptics";
 import React, { memo, useState } from "react";
-import { ActivityIndicator, Pressable, StyleSheet, Text, TouchableOpacity, View, type ViewStyle } from "react-native";
+import { ActivityIndicator, StyleSheet, Text, TouchableOpacity, View, type ViewStyle } from "react-native";
 
 import type { OrderStatus, Pricing, StoreProduct } from "@/api/store";
 import { COLORS } from "@/constants/colors";
 import { FONTS } from "@/constants/fonts";
 import { SPACING } from "@/constants/spacings";
 import { formatINR } from "@/utils/format";
-import { switchPlatformMode, type PlatformMode } from "@/utils/platformMode";
 import { rem } from "@/utils/responsive";
-
-// ── Mode switch (C2C marketplace ⇄ B2C store) ─────────────
-
-export const ModeSwitch = memo(({ mode, style }: { mode: PlatformMode; style?: ViewStyle }) => {
-  const options: { key: PlatformMode; label: string; icon: keyof typeof Ionicons.glyphMap }[] = [
-    { key: "C2C", label: "Marketplace", icon: "people-outline" },
-    { key: "B2C", label: "Bookmart Store", icon: "storefront-outline" },
-  ];
-  return (
-    <View style={[ui.modeSwitch, style]}>
-      {options.map((o) => {
-        const active = o.key === mode;
-        return (
-          <Pressable
-            key={o.key}
-            accessibilityRole="button"
-            accessibilityState={{ selected: active }}
-            onPress={() => {
-              if (active) return;
-              Haptics.selectionAsync();
-              switchPlatformMode(o.key);
-            }}
-            style={[ui.modeOption, active && ui.modeOptionActive]}
-          >
-            <Ionicons name={o.icon} size={16} color={active ? COLORS.white : COLORS.primary} />
-            <Text style={[ui.modeText, active && ui.modeTextActive]}>{o.label}</Text>
-          </Pressable>
-        );
-      })}
-    </View>
-  );
-});
 
 // ── Book cover with graceful fallback ─────────────────────
 
@@ -414,27 +380,6 @@ export const BottomBar = ({ children, bottomInset }: { children: React.ReactNode
 
 export const ui = StyleSheet.create({
   center: { flex: 1, alignItems: "center", justifyContent: "center", padding: SPACING.lg },
-  modeSwitch: {
-    flexDirection: "row",
-    backgroundColor: COLORS.white,
-    borderRadius: 999,
-    padding: 4,
-    borderWidth: 1,
-    borderColor: COLORS.darkerTeal,
-  },
-  modeOption: {
-    flex: 1,
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "center",
-    gap: 6,
-    paddingVertical: 9,
-    borderRadius: 999,
-  },
-  modeOptionActive: { backgroundColor: COLORS.primary },
-  modeText: { fontFamily: FONTS.montserrat.semibold, fontSize: rem(0.8), color: COLORS.primary },
-  modeTextActive: { color: COLORS.white },
-
   coverFallback: {
     backgroundColor: COLORS.primary,
     alignItems: "center",

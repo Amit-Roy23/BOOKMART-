@@ -11,7 +11,6 @@ import { SafeAreaView } from "react-native-safe-area-context";
 import { api } from "@/api/clients";
 import { SELLER_KEYS, sellerApi } from "@/api/seller";
 import { Pill, s } from "@/components/seller/SellerUI";
-import { ModeSwitch } from "@/components/store/StoreUI";
 import { COLORS } from "@/constants/colors";
 import { FONTS } from "@/constants/fonts";
 import { SPACING } from "@/constants/spacings";
@@ -127,8 +126,6 @@ export default function StoreProfileScreen() {
             <Text style={s.hint}>{user?.email || user?.user?.email || ""}</Text>
           </View>
         </View>
-
-        <ModeSwitch mode="B2C" />
 
         {/* Selling */}
         {me.isLoading ? null : seller ? (

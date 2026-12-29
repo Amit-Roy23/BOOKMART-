@@ -399,9 +399,15 @@ async function nearbyListings(ctx: Ctx) {
   const lng = num(q.get('lng'), 'lng')!;
   if (lat < -90 || lat > 90) throw badRequest("'lat' must be between -90 and 90.");
   if (lng < -180 || lng > 180) throw badRequest("'lng' must be between -180 and 180.");
-  const radius = num(q.get('radius') ?? undefined, 'radius') ?? DEFAULT_RADIUS_KM;
-  if (radius <= 0) throw badRequest("'radius' must be greater than 0.");
-  if (radius > MAX_RADIUS_KM) throw badRequest(`'radius' must not exceed ${MAX_RADIUS_KM} km.`);
+  // radius=any: the nearest books at any distance (the app falls back to this when
+  // nothing is close, so the map never comes up empty while books exist elsewhere).
+  const anyDistance = q.get('radius') === 'any';
+  const radius = anyDistance
+    ? null
+    : (num(q.get('radius') ?? undefined, 'radius') ?? DEFAULT_RADIUS_KM);
+  if (radius !== null && radius <= 0) throw badRequest("'radius' must be greater than 0.");
+  if (radius !== null && radius > MAX_RADIUS_KM)
+    throw badRequest(`'radius' must not exceed ${MAX_RADIUS_KM} km (or use radius=any).`);
   const condition = q.get('condition');
   if (condition && !CONDITIONS.includes(condition as never)) {
     throw badRequest(`Invalid 'condition'. Must be one of: ${CONDITIONS.join(', ')}.`);
@@ -448,7 +454,7 @@ async function nearbyListings(ctx: Ctx) {
     $geoNear: {
       near: { type: 'Point', coordinates: [lng, lat] },
       distanceField: 'distance_m',
-      maxDistance: radius * 1000,
+      ...(radius !== null && { maxDistance: radius * 1000 }),
       spherical: true,
       query: match,
     },

@@ -12,10 +12,20 @@ interface RecentlyAddedProps {
   books: NearestBookItem[];
   onBookPress?: (book: NearestBookItem) => void;
   onSeeAllPress?: () => void;
+  /** Label on the large card (default "NEW LISTING"). */
+  badge?: string;
 }
 
 const FeaturedCard = memo(
-  ({ item, onPress }: { item: NearestBookItem; onPress?: (item: NearestBookItem) => void }) => {
+  ({
+    item,
+    onPress,
+    badge = "NEW LISTING",
+  }: {
+    item: NearestBookItem;
+    onPress?: (item: NearestBookItem) => void;
+    badge?: string;
+  }) => {
     const handlePress = useCallback(() => {
       onPress?.(item);
     }, [item, onPress]);
@@ -31,7 +41,7 @@ const FeaturedCard = memo(
             cachePolicy="memory-disk"
           />
           <View style={styles.featuredBadge}>
-            <Text style={styles.featuredBadgeText}>NEW LISTING</Text>
+            <Text style={styles.featuredBadgeText}>{badge}</Text>
           </View>
         </View>
 
@@ -54,37 +64,35 @@ const FeaturedCard = memo(
   }
 );
 
-const SideRowCard = memo(
-  ({ item, onPress }: { item: NearestBookItem; onPress?: (item: NearestBookItem) => void }) => {
-    const handlePress = useCallback(() => {
-      onPress?.(item);
-    }, [item, onPress]);
+const SideRowCard = memo(({ item, onPress }: { item: NearestBookItem; onPress?: (item: NearestBookItem) => void }) => {
+  const handlePress = useCallback(() => {
+    onPress?.(item);
+  }, [item, onPress]);
 
-    return (
-      <Pressable onPress={handlePress} style={styles.sideRowCard}>
-        <Image
-          source={{ uri: item.coverUri }}
-          style={styles.sideRowCover}
-          contentFit="cover"
-          recyclingKey={item.coverUri}
-          cachePolicy="memory-disk"
-        />
-        <View style={styles.sideRowInfo}>
-          <Text numberOfLines={1} style={styles.sideTitle}>
-            {item.title}
-          </Text>
-          <Text numberOfLines={1} style={styles.sideAuthor}>
-            {item.author}
-          </Text>
-          <Text style={styles.sidePrice}>₹{item.price}</Text>
-        </View>
-      </Pressable>
-    );
-  }
-);
+  return (
+    <Pressable onPress={handlePress} style={styles.sideRowCard}>
+      <Image
+        source={{ uri: item.coverUri }}
+        style={styles.sideRowCover}
+        contentFit="cover"
+        recyclingKey={item.coverUri}
+        cachePolicy="memory-disk"
+      />
+      <View style={styles.sideRowInfo}>
+        <Text numberOfLines={1} style={styles.sideTitle}>
+          {item.title}
+        </Text>
+        <Text numberOfLines={1} style={styles.sideAuthor}>
+          {item.author}
+        </Text>
+        <Text style={styles.sidePrice}>₹{item.price}</Text>
+      </View>
+    </Pressable>
+  );
+});
 
 const RecentlyAdded: React.FC<RecentlyAddedProps> = memo(
-  ({ title = "Recently Added", books, onBookPress, onSeeAllPress }) => {
+  ({ title = "Recently Added", books, onBookPress, onSeeAllPress, badge }) => {
     if (books.length === 0) return null;
 
     const featuredBook = books[0];
@@ -105,7 +113,7 @@ const RecentlyAdded: React.FC<RecentlyAddedProps> = memo(
           {/* Left Side: 1 Featured Card */}
           {featuredBook && (
             <View style={styles.leftCol}>
-              <FeaturedCard item={featuredBook} onPress={onBookPress} />
+              <FeaturedCard item={featuredBook} onPress={onBookPress} badge={badge} />
             </View>
           )}
 

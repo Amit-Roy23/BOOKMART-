@@ -62,7 +62,17 @@ export interface StoreCategory {
   total_books_count: number;
 }
 
+export interface StoreAuthor {
+  id: number;
+  name: string;
+  image_url: string | null;
+  bio: string;
+  books_in_store: number;
+}
+
 export interface StoreHome {
+  /** Older servers don't send this. */
+  authors?: StoreAuthor[];
   banners: { id: string; title: string; subtitle: string; action: "products" | "deals" | "request" }[];
   categories: StoreCategory[];
   bestsellers: StoreProduct[];

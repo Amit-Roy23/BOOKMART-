@@ -35,6 +35,11 @@ const MOCK_USER_LOCATION = {
 
 const SEARCH_RADIUS_KM = 50; // books shown on the map, nearest first
 const NEARBY_RING_METERS = 1000; // the dashed "walking distance" ring
+const formatKm = (km: number) =>
+  km < 1 ? `${Math.round(km * 1000)} m` : `${km < 10 ? km.toFixed(1) : Math.round(km)} km`;
+/** The Android emulator's built-in GPS position (Googleplex, California). */
+const isEmulatorDefault = (p: { latitude: number; longitude: number }) =>
+  Math.abs(p.latitude - 37.422) < 0.01 && Math.abs(p.longitude + 122.084) < 0.01;
 /** ~1 km grid: refetch books only when the user has really moved, not on every GPS tick. */
 const gridKey = (v: number) => v.toFixed(2);
 
@@ -107,22 +112,28 @@ const NearestBooksMapScreen = () => {
   // The category filter runs on the server, so every pin is a real book in that category.
   const latKey = userLocation ? gridKey(userLocation.latitude) : null;
   const lngKey = userLocation ? gridKey(userLocation.longitude) : null;
-  const { data: listingsData } = useQuery({
+  const { data: listingsData, isFetching: loadingBooks } = useQuery({
     queryKey: ["map-nearby", latKey, lngKey, activeCategoryId],
     enabled: !!userLocation,
     queryFn: async () => {
-      const response = await api.get("/api/v1/marketplace/listings/nearby/", {
-        params: {
-          lat: userLocation!.latitude,
-          lng: userLocation!.longitude,
-          radius: SEARCH_RADIUS_KM,
-          page_size: 100,
-          ...(activeCategoryId !== "all" ? { genre: activeCategoryId } : {}),
-        },
-      });
-      return response.data;
+      const params = {
+        lat: userLocation!.latitude,
+        lng: userLocation!.longitude,
+        page_size: 100,
+        ...(activeCategoryId !== "all" ? { genre: activeCategoryId } : {}),
+      };
+      const near = (
+        await api.get("/api/v1/marketplace/listings/nearby/", { params: { ...params, radius: SEARCH_RADIUS_KM } })
+      ).data;
+      if ((near?.results ?? near ?? []).length > 0) return { ...near, widened: false };
+      // Nothing close by: show the nearest books at any distance rather than an empty map
+      const any = (
+        await api.get("/api/v1/marketplace/listings/nearby/", { params: { ...params, radius: "any", page_size: 30 } })
+      ).data;
+      return { ...any, widened: true };
     },
   });
+  const widened = !!listingsData?.widened;
 
   // Fetch categories (genres)
   const { data: genresData } = useQuery({
@@ -324,6 +335,41 @@ const NearestBooksMapScreen = () => {
     }
   }, [userLocation, isUsingMockLocation]);
 
+  // Frame the user and the nearest books together, so the pins are actually on screen
+  const framedKey = useRef<string | null>(null);
+  useEffect(() => {
+    if (!userLocation || !processedBooks.length || searchQuery) return;
+    const key = `${latKey},${lngKey},${activeCategoryId}`;
+    if (framedKey.current === key) return;
+    framedKey.current = key;
+    const nearest = processedBooks.slice(0, widened ? 3 : 8);
+    const t = setTimeout(
+      () =>
+        mapRef.current?.fitToCoordinates([
+          { latitude: userLocation.latitude, longitude: userLocation.longitude },
+          ...nearest.map((b) => ({ latitude: b.latitude, longitude: b.longitude })),
+        ]),
+      400
+    );
+    return () => clearTimeout(t);
+  }, [processedBooks, userLocation, latKey, lngKey, activeCategoryId, widened, searchQuery]);
+
+  const nearestKm = processedBooks[0]?.distanceKm;
+  const sheetNotice =
+    loadingBooks && !listingsData
+      ? "Finding books near you…"
+      : !processedBooks.length
+        ? searchQuery
+          ? `No books match "${searchQuery.trim()}".`
+          : activeCategoryId !== "all"
+            ? "No books for sale in this category yet."
+            : "No books for sale yet. Be the first to list one!"
+        : widened
+          ? `No books within ${SEARCH_RADIUS_KM} km. The nearest ${processedBooks.length === 1 ? "book is" : "books are"}${
+              nearestKm !== undefined ? ` ${formatKm(nearestKm)} away` : " further away"
+            }.`
+          : null;
+
   const handleBookPress = useCallback(
     (book: any) => {
       setSelectedBookId((prev) => {
@@ -387,6 +433,15 @@ const NearestBooksMapScreen = () => {
         style={[styles.headerGradient, { paddingTop: insets.top + SPACING.sm }]}
         pointerEvents="box-none"
       >
+        {!isUsingMockLocation && userLocation && isEmulatorDefault(userLocation) && (
+          <View style={styles.warningBanner}>
+            <Ionicons name="warning-outline" size={16} color={COLORS.white} style={{ marginRight: 6 }} />
+            <Text style={styles.warningBannerText} numberOfLines={2}>
+              Your device reports a test location (Google HQ, USA). On an emulator, set it in Extended controls →
+              Location.
+            </Text>
+          </View>
+        )}
         {isUsingMockLocation && (
           <View style={styles.warningBanner}>
             <Ionicons name="location-outline" size={16} color={COLORS.white} style={{ marginRight: 6 }} />
@@ -464,6 +519,7 @@ const NearestBooksMapScreen = () => {
         userLocation={userLocation}
         visible={bottomSheetVisible}
         onClose={() => setBottomSheetVisible(false)}
+        notice={sheetNotice}
       />
     </View>
   );

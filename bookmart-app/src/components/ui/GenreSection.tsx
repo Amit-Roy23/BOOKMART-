@@ -235,8 +235,16 @@ const BookCard = memo(function BookCard({
 
 // ── Section ───────────────────────────────────────────────────────────────────
 
-const GenreSection = memo(() => {
-  const covers = useCategoryCovers();
+type GenreSectionProps = {
+  /** Open a category somewhere else (the store) instead of the marketplace category screen. */
+  onOpen?: (item: GenreItem) => void;
+  /** Cover images by category id; defaults to the marketplace's covers. */
+  covers?: Map<string, string>;
+};
+
+const GenreSection = memo(({ onOpen, covers: coversProp }: GenreSectionProps = {}) => {
+  const marketCovers = useCategoryCovers();
+  const covers = coversProp ?? marketCovers;
   const listRef = useAnimatedRef<Animated.ScrollView>();
   const scrollX = useSharedValue(offsetOf(MIDDLE));
   const [active, setActive] = useState(0); // index into CATEGORIES
@@ -293,7 +301,9 @@ const GenreSection = memo(() => {
     (index: number) => {
       if (index === lastIndex.current) {
         Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
-        router.push(`/(screens)/${CATEGORIES[wrap(index)].screenName}` as any);
+        const item = CATEGORIES[wrap(index)];
+        if (onOpen) onOpen(item);
+        else router.push(`/(screens)/${item.screenName}` as any);
       } else {
         listRef.current?.scrollTo({ x: offsetOf(index), animated: true });
         // A programmatic scroll may not fire onMomentumScrollEnd (iOS), so settle the loop here too
@@ -301,7 +311,7 @@ const GenreSection = memo(() => {
         settleTimer.current = setTimeout(() => recentre(offsetOf(index)), 450);
       }
     },
-    [listRef, recentre, clearSettle]
+    [listRef, recentre, clearSettle, onOpen]
   );
 
   const current = CATEGORIES[active];

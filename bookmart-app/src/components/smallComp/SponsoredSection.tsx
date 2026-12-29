@@ -18,10 +18,20 @@ interface SponsoredSectionProps {
   title?: string;
   books: NearestBookItem[];
   onBookPress?: (book: NearestBookItem) => void;
+  /** Show the "AD" tag and sparkle badges (paid boosts). Off for the store's own bestsellers. */
+  sponsored?: boolean;
 }
 
 const SponsoredCard = memo(
-  ({ item, onPress }: { item: NearestBookItem; onPress?: (item: NearestBookItem) => void }) => {
+  ({
+    item,
+    onPress,
+    sponsored = true,
+  }: {
+    item: NearestBookItem;
+    onPress?: (item: NearestBookItem) => void;
+    sponsored?: boolean;
+  }) => {
     const handlePress = useCallback(() => {
       Haptics.selectionAsync();
       onPress?.(item);
@@ -37,9 +47,11 @@ const SponsoredCard = memo(
             recyclingKey={item.coverUri}
             cachePolicy="memory-disk"
           />
-          <View style={styles.sponsoredBadge}>
-            <Ionicons name="sparkles" size={10} color={COLORS.white} />
-          </View>
+          {sponsored && (
+            <View style={styles.sponsoredBadge}>
+              <Ionicons name="sparkles" size={10} color={COLORS.white} />
+            </View>
+          )}
         </View>
         <View style={styles.infoWrap}>
           <Text numberOfLines={1} style={styles.titleText}>
@@ -55,36 +67,40 @@ const SponsoredCard = memo(
   }
 );
 
-const SponsoredSection: React.FC<SponsoredSectionProps> = memo(({ title = "Trending Now", books, onBookPress }) => {
-  if (books.length === 0) return null;
+const SponsoredSection: React.FC<SponsoredSectionProps> = memo(
+  ({ title = "Trending Now", books, onBookPress, sponsored = true }) => {
+    if (books.length === 0) return null;
 
-  return (
-    <LinearGradient colors={["#FFFDF7", "#FFFDF7", COLORS.background]} style={styles.section}>
-      <View style={styles.header}>
-        <Text style={styles.headerTitle}>{title}</Text>
-        <View style={styles.adTag}>
-          <Text style={styles.adTagText}>AD</Text>
+    return (
+      <LinearGradient colors={["#FFFDF7", "#FFFDF7", COLORS.background]} style={styles.section}>
+        <View style={styles.header}>
+          <Text style={styles.headerTitle}>{title}</Text>
+          {sponsored && (
+            <View style={styles.adTag}>
+              <Text style={styles.adTagText}>AD</Text>
+            </View>
+          )}
         </View>
-      </View>
 
-      <FlatList
-        data={books}
-        keyExtractor={(item) => item.id}
-        horizontal
-        showsHorizontalScrollIndicator={false}
-        snapToInterval={CARD_WIDTH + rem(0.75)}
-        snapToAlignment="start"
-        decelerationRate="fast"
-        contentContainerStyle={{
-          paddingHorizontal: HORIZONTAL_PADDING,
-          paddingBottom: rem(0.75),
-        }}
-        ItemSeparatorComponent={() => <View style={{ width: rem(0.75) }} />}
-        renderItem={({ item }) => <SponsoredCard item={item} onPress={onBookPress} />}
-      />
-    </LinearGradient>
-  );
-});
+        <FlatList
+          data={books}
+          keyExtractor={(item) => item.id}
+          horizontal
+          showsHorizontalScrollIndicator={false}
+          snapToInterval={CARD_WIDTH + rem(0.75)}
+          snapToAlignment="start"
+          decelerationRate="fast"
+          contentContainerStyle={{
+            paddingHorizontal: HORIZONTAL_PADDING,
+            paddingBottom: rem(0.75),
+          }}
+          ItemSeparatorComponent={() => <View style={{ width: rem(0.75) }} />}
+          renderItem={({ item }) => <SponsoredCard item={item} onPress={onBookPress} sponsored={sponsored} />}
+        />
+      </LinearGradient>
+    );
+  }
+);
 
 export default SponsoredSection;
 

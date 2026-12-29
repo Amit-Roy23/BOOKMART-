@@ -10,12 +10,32 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { STORE_KEYS, storeApi, type StoreHome, type StoreProduct } from "@/api/store";
 import { ErrorView, ProductCard, SectionHeader } from "@/components/store/StoreUI";
 import PromoBanner, { type PromoBannerItem } from "@/components/ui/PromoBanner";
+import GenreSection from "@/components/ui/GenreSection";
+import AuthorsSection, { type AuthorItem } from "@/components/ui/AuthorsSection";
+import { type NearestBookItem } from "@/components/ui/NearestBooks";
+import RecentlyAdded from "@/components/smallComp/RecentlyAdded";
+import SponsoredSection from "@/components/smallComp/SponsoredSection";
 import { COLORS } from "@/constants/colors";
 import { FONTS } from "@/constants/fonts";
 import { SPACING } from "@/constants/spacings";
 import { BookMartLogo } from "@/constants/svgs";
-import { apiErrorMessage, formatINR } from "@/utils/format";
+import { apiErrorMessage } from "@/utils/format";
 import { rem, rf } from "@/utils/responsive";
+
+const openBook = (b: NearestBookItem) =>
+  router.push({ pathname: "/(store-screens)/StoreProduct", params: { id: b.id } });
+
+/** A store book in the shape the marketplace home sections use. */
+const toBookItem = (p: StoreProduct): NearestBookItem => ({
+  id: String(p.id),
+  title: p.title,
+  author: p.author,
+  price: Number(p.price),
+  coverUri: p.cover_url ?? "",
+  condition: p.listing_type === "USED" ? p.condition_label || "Used" : "New",
+  distance: "",
+  description: p.description,
+});
 
 export const openProducts = (
   params: { genre?: string; ordering?: string; search?: string; title?: string; max_price?: string } = {}
@@ -44,8 +64,6 @@ const FALLBACK_ART = [
   "https://images.unsplash.com/photo-1544947950-fa07a98d237f?w=600&h=400&fit=crop",
   "https://images.unsplash.com/photo-1543002588-bfa74002ed7e?w=600&h=400&fit=crop",
 ];
-
-const CATEGORY_TINTS = ["#E6F4F4", "#FFF4E5", "#EAF2FF", "#F3ECFF", "#E9F8EF", "#FFECEF"];
 
 const Shelf = ({
   title,
@@ -165,6 +183,27 @@ export default function StoreHomeScreen() {
 
   const cartCount = data?.cart_count ?? 0;
 
+  const trending = useMemo(() => (data?.bestsellers ?? []).map(toBookItem), [data?.bestsellers]);
+  const newArrivals = useMemo(() => (data?.new_arrivals ?? []).map(toBookItem), [data?.new_arrivals]);
+  const authors = useMemo<AuthorItem[]>(
+    () =>
+      (data?.authors ?? []).map((a) => ({
+        id: String(a.id),
+        name: a.name,
+        photoUri: a.image_url ?? "",
+        bio: a.bio || `${a.books_in_store} ${a.books_in_store === 1 ? "book" : "books"} in the store`,
+      })),
+    [data?.authors]
+  );
+  // Category carousel covers: the cover of a store book in that category
+  const categoryCovers = useMemo(() => {
+    const map = new Map<string, string>();
+    const all = [...(data?.bestsellers ?? []), ...(data?.new_arrivals ?? []), ...(data?.deals ?? [])];
+    for (const p of all)
+      for (const g of p.genres ?? []) if (p.cover_url && !map.has(g.slug)) map.set(g.slug, p.cover_url);
+    return map;
+  }, [data?.bestsellers, data?.new_arrivals, data?.deals]);
+
   return (
     <View style={[styles.container, { paddingTop: insets.top }]}>
       <StatusBar style="dark" />
@@ -236,81 +275,44 @@ export default function StoreHomeScreen() {
           <>
             {banners.length > 0 && <PromoBanner banners={banners} onCtaPress={onBanner} />}
 
-            {/* Trust strip */}
-            <View style={styles.perks}>
-              {[
-                { icon: "shield-checkmark" as const, title: "100% Original", sub: "Brand-new copies" },
-                {
-                  icon: "car" as const,
-                  title: "Free Delivery",
-                  sub: `Above ${formatINR(data.stats.free_delivery_above)}`,
-                },
-                {
-                  icon: "time" as const,
-                  title: `${data.stats.delivery_days}-Day Delivery`,
-                  sub: "Tracked shipping",
-                },
-              ].map((p, i) => (
-                <React.Fragment key={p.title}>
-                  {i > 0 && <View style={styles.perkDivider} />}
-                  <View style={styles.perk}>
-                    <View style={styles.perkIcon}>
-                      <Ionicons name={p.icon} size={15} color={COLORS.primary} />
-                    </View>
-                    <Text style={styles.perkTitle} numberOfLines={1}>
-                      {p.title}
-                    </Text>
-                    <Text style={styles.perkSub} numberOfLines={1}>
-                      {p.sub}
-                    </Text>
-                  </View>
-                </React.Fragment>
-              ))}
-            </View>
+            {/* Same sections as the marketplace home, filled with store books */}
+            <GenreSection covers={categoryCovers} onOpen={(c) => openProducts({ genre: c.id, title: c.label })} />
 
-            {data.categories.length > 0 && (
-              <View style={styles.section}>
-                <SectionHeader
-                  style={styles.gutter}
-                  title="Shop by Category"
-                  onSeeAll={() => openProducts({ title: "All books" })}
-                />
-                <ScrollView
-                  horizontal
-                  showsHorizontalScrollIndicator={false}
-                  contentContainerStyle={styles.categoryList}
-                >
-                  {data.categories.map((c, i) => (
-                    <TouchableOpacity
-                      key={c.id}
-                      activeOpacity={0.8}
-                      style={styles.category}
-                      onPress={() => openProducts({ genre: c.slug, title: c.name })}
-                    >
-                      <View
-                        style={[
-                          styles.categoryIconWrap,
-                          { backgroundColor: CATEGORY_TINTS[i % CATEGORY_TINTS.length] },
-                        ]}
-                      >
-                        <Text style={styles.categoryIcon}>{c.icon || "📚"}</Text>
-                      </View>
-                      <Text style={styles.categoryName} numberOfLines={1}>
-                        {c.name}
-                      </Text>
-                      <Text style={styles.categoryCount}>{c.total_books_count} books</Text>
-                    </TouchableOpacity>
-                  ))}
-                </ScrollView>
+            {data.stats.total_products === 0 && (
+              <View style={styles.emptyCard}>
+                <View style={styles.emptyIcon}>
+                  <Ionicons name="storefront-outline" size={30} color={COLORS.primary} />
+                </View>
+                <Text style={styles.emptyTitle}>New books are on the way</Text>
+                <Text style={styles.emptyText}>
+                  The store is being stocked. Pull down to refresh, or request a book and we&apos;ll tell you when
+                  it&apos;s in.
+                </Text>
               </View>
             )}
 
-            <Shelf
-              title="Bestsellers"
-              subtitle="What readers are buying this week"
-              items={data.bestsellers}
-              onSeeAll={() => openProducts({ ordering: "-sold_count", title: "Bestsellers" })}
-            />
+            {trending.length > 0 && (
+              <SponsoredSection title="Trending Now" books={trending} onBookPress={openBook} sponsored={false} />
+            )}
+
+            {authors.length > 0 && (
+              <AuthorsSection
+                authors={authors}
+                onAuthorPress={(a) => openProducts({ search: a.name, title: a.name })}
+                onSeeAllPress={() => openProducts({ title: "All books" })}
+              />
+            )}
+
+            {newArrivals.length > 0 && (
+              <RecentlyAdded
+                title="Recently Added"
+                badge="NEW ARRIVAL"
+                books={newArrivals}
+                onBookPress={openBook}
+                onSeeAllPress={() => openProducts({ ordering: "-created_at", title: "New arrivals" })}
+              />
+            )}
+
             <Shelf
               highlight
               title="Top Deals"
@@ -319,10 +321,10 @@ export default function StoreHomeScreen() {
               onSeeAll={() => openProducts({ ordering: "-discount", title: "Top deals" })}
             />
             <Shelf
-              title="New Arrivals"
-              subtitle="Fresh on our shelves"
-              items={data.new_arrivals}
-              onSeeAll={() => openProducts({ ordering: "-created_at", title: "New arrivals" })}
+              title="Bestsellers"
+              subtitle="What readers are buying this week"
+              items={data.bestsellers}
+              onSeeAll={() => openProducts({ ordering: "-sold_count", title: "Bestsellers" })}
             />
 
             {/* Price-point shortcuts */}
@@ -352,12 +354,6 @@ export default function StoreHomeScreen() {
               items={data.under_299}
               onSeeAll={() => openProducts({ max_price: "299", ordering: "price", title: "Under ₹299" })}
             />
-
-            {data.stats.total_products === 0 && (
-              <Text style={styles.emptyStore}>
-                The store is being stocked. Check back soon, or request a book below.
-              </Text>
-            )}
 
             {/* Request a book */}
             <TouchableOpacity
@@ -393,6 +389,33 @@ export default function StoreHomeScreen() {
 
 const styles = StyleSheet.create({
   container: { flex: 1, backgroundColor: COLORS.background },
+  emptyCard: {
+    marginHorizontal: SPACING.lg,
+    marginTop: SPACING.lg,
+    padding: SPACING.lg,
+    borderRadius: 18,
+    backgroundColor: COLORS.white,
+    alignItems: "center",
+    borderWidth: 1,
+    borderColor: "rgba(0,128,128,0.08)",
+  },
+  emptyIcon: {
+    width: rem(3.8),
+    height: rem(3.8),
+    borderRadius: rem(1.9),
+    backgroundColor: "#E6F4F4",
+    alignItems: "center",
+    justifyContent: "center",
+    marginBottom: SPACING.sm,
+  },
+  emptyTitle: { fontFamily: FONTS.montserrat.bold, fontSize: rem(1), color: COLORS.text, marginBottom: 4 },
+  emptyText: {
+    fontFamily: FONTS.manrope.regular,
+    fontSize: rem(0.8),
+    color: COLORS.textMuted,
+    textAlign: "center",
+    lineHeight: rem(1.2),
+  },
   header: {
     flexDirection: "row",
     justifyContent: "space-between",
@@ -461,48 +484,9 @@ const styles = StyleSheet.create({
   searchText: { flex: 1, fontFamily: FONTS.manrope.medium, fontSize: rem(0.85), color: COLORS.textMuted },
   searchDivider: { width: 1, height: rem(1.25), backgroundColor: COLORS.grayLight },
 
-  perks: {
-    flexDirection: "row",
-    alignItems: "center",
-    marginHorizontal: SPACING.lg,
-    marginTop: SPACING.sm,
-    backgroundColor: COLORS.white,
-    borderRadius: rem(1),
-    paddingVertical: SPACING.sm + 6,
-    borderWidth: 1,
-    borderColor: "rgba(0, 128, 128, 0.08)",
-  },
-  perk: { flex: 1, alignItems: "center", paddingHorizontal: 4 },
-  perkDivider: { width: 1, height: rem(2.4), backgroundColor: COLORS.grayLight },
-  perkIcon: {
-    width: rem(1.9),
-    height: rem(1.9),
-    borderRadius: rem(0.95),
-    backgroundColor: COLORS.secondary,
-    alignItems: "center",
-    justifyContent: "center",
-    marginBottom: 6,
-  },
-  perkTitle: { fontFamily: FONTS.montserrat.bold, fontSize: rem(0.68), color: COLORS.text },
-  perkSub: { fontFamily: FONTS.manrope.medium, fontSize: rem(0.6), color: COLORS.textMuted, marginTop: 1 },
-
   section: { marginTop: SPACING.lg + 4 },
   gutter: { paddingHorizontal: SPACING.lg },
   shelfList: { paddingHorizontal: SPACING.lg, gap: SPACING.sm + 4 },
-
-  categoryList: { paddingHorizontal: SPACING.lg, gap: SPACING.md },
-  category: { width: rem(4.6), alignItems: "center" },
-  categoryIconWrap: {
-    width: rem(3.6),
-    height: rem(3.6),
-    borderRadius: rem(1.2),
-    alignItems: "center",
-    justifyContent: "center",
-    marginBottom: 6,
-  },
-  categoryIcon: { fontSize: rem(1.6) },
-  categoryName: { fontFamily: FONTS.montserrat.semibold, fontSize: rem(0.72), color: COLORS.text, textAlign: "center" },
-  categoryCount: { fontFamily: FONTS.manrope.medium, fontSize: rem(0.6), color: COLORS.textMuted, marginTop: 1 },
 
   dealsBlock: { marginTop: SPACING.lg + 4, paddingVertical: SPACING.md, overflow: "hidden" },
   dealsHeader: {
@@ -547,8 +531,6 @@ const styles = StyleSheet.create({
   },
   budgetLabel: { fontFamily: FONTS.manrope.semibold, fontSize: rem(0.68), color: COLORS.textMuted },
   budgetPrice: { fontFamily: FONTS.montserrat.extraBold, fontSize: rem(1.25), color: COLORS.primary, marginBottom: 4 },
-
-  emptyStore: { textAlign: "center", color: COLORS.textMuted, fontFamily: FONTS.manrope.medium, margin: SPACING.lg },
 
   requestWrap: { marginHorizontal: SPACING.lg, marginTop: SPACING.xl },
   requestCard: {
