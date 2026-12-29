@@ -76,21 +76,16 @@ interface AnimatedTabItemProps {
 
 const AnimatedTabItem: React.FC<AnimatedTabItemProps> = memo(
   ({ route, index, isFocused, options, entering, leaving, onPress, onLongPress }) => {
-    const scale = useSharedValue(isFocused ? 1.14 : 1.0);
     const pressedScale = useSharedValue(1.0);
     // 1 = in place; 0 = hidden (dropped into the switch button / not popped in yet).
     const appear = useSharedValue(entering ? 0 : 1);
+    // A thin ring that ripples out from the icon when it gets selected.
+    const ring = useSharedValue(0);
 
     useEffect(() => {
       if (isFocused) {
-        // Soft bubble pop & float
-        scale.value = withSequence(
-          withTiming(0.9, { duration: 70, easing: Easing.out(Easing.quad) }),
-          withSpring(1.2, BUBBLE_WOBBLE),
-          withSpring(1.14, BUBBLE_SPRING)
-        );
-      } else {
-        scale.value = withSpring(1.0, BUBBLE_SPRING);
+        ring.value = 0;
+        ring.value = withTiming(1, { duration: 520, easing: Easing.out(Easing.cubic) });
       }
     }, [isFocused]);
 
@@ -113,8 +108,13 @@ const AnimatedTabItem: React.FC<AnimatedTabItemProps> = memo(
       transform: [
         { translateY: interpolate(appear.value, [0, 1], [22, 0]) },
         { rotate: `${interpolate(appear.value, [0, 1], [-25, 0])}deg` },
-        { scale: scale.value * pressedScale.value * interpolate(appear.value, [0, 1], [0.3, 1]) },
+        { scale: pressedScale.value * interpolate(appear.value, [0, 1], [0.3, 1]) },
       ],
+    }));
+
+    const ringStyle = useAnimatedStyle(() => ({
+      opacity: ring.value > 0 && ring.value < 1 ? 0.55 * (1 - ring.value) : 0,
+      transform: [{ scale: interpolate(ring.value, [0, 1], [0.45, 1.25]) }],
     }));
 
     const name = route.name.toLowerCase();
@@ -140,6 +140,9 @@ const AnimatedTabItem: React.FC<AnimatedTabItemProps> = memo(
         }}
         style={styles.tabItem}
       >
+        <View pointerEvents="none" style={styles.ringLayer}>
+          <Animated.View style={[styles.ring, ringStyle]} />
+        </View>
         <Animated.View style={[styles.iconWrapper, animatedIconStyle]}>
           {hasAnimatedIcon(name) ? (
             <AnimatedTabIcon route={name} focused={isFocused} size={rem(1.6)} />
@@ -159,7 +162,6 @@ const AnimatedTabItem: React.FC<AnimatedTabItemProps> = memo(
 const CustomTabBar: React.FC<CustomTabBarProps> = memo(({ state, descriptors, emitter, navigateToTab }) => {
   const insets = useSafeAreaInsets();
   const { width: screenWidth } = useWindowDimensions();
-  const previousIndex = useRef<number>(state.index);
   const buttonRef = useRef<any>(null); // host element: has measureInWindow
   const [leaving, setLeaving] = useState(false);
   const [entering] = useState(justSwitched);
@@ -174,48 +176,9 @@ const CustomTabBar: React.FC<CustomTabBarProps> = memo(({ state, descriptors, em
   const barWidth = groupWidth - gap - barHeight;
   const bottomMargin = insets.bottom > 0 ? insets.bottom + rem(1.25) : rem(1.0);
 
-  const routeCount = state.routes.length;
-  const tabWidth = barWidth / routeCount;
-  const pillWidth = Math.min(tabWidth * 0.82, rem(3.4));
   // Plain numbers only inside useAnimatedStyle: it runs on the UI thread, where app
   // functions such as rem() can't be called.
   const riseOffset = rem(4.5);
-
-  // ── Sliding bubble behind the focused tab ──
-  const pillTranslateX = useSharedValue(state.index * tabWidth + (tabWidth - pillWidth) / 2);
-  const pillScaleX = useSharedValue(entering ? 0 : 1.0);
-  const pillScaleY = useSharedValue(entering ? 0 : 1.0);
-
-  useEffect(() => {
-    const targetX = state.index * tabWidth + (tabWidth - pillWidth) / 2;
-    const indexDiff = Math.abs(state.index - previousIndex.current);
-
-    if (indexDiff > 0) {
-      // Liquid bubble stretch & squash morphing
-      const stretchAmount = Math.min(1.0 + indexDiff * 0.16, 1.42);
-      const squashAmount = Math.max(1.0 - indexDiff * 0.09, 0.78);
-
-      pillTranslateX.value = withSpring(targetX, BUBBLE_SPRING);
-      pillScaleX.value = withSequence(
-        withTiming(stretchAmount, { duration: 130, easing: Easing.bezier(0.25, 0.1, 0.25, 1) }),
-        withSpring(0.93, BUBBLE_WOBBLE),
-        withSpring(1.0, BUBBLE_SPRING)
-      );
-      pillScaleY.value = withSequence(
-        withTiming(squashAmount, { duration: 130, easing: Easing.bezier(0.25, 0.1, 0.25, 1) }),
-        withSpring(1.1, BUBBLE_WOBBLE),
-        withSpring(1.0, BUBBLE_SPRING)
-      );
-      previousIndex.current = state.index;
-    } else {
-      pillTranslateX.value = withSpring(targetX, BUBBLE_SPRING);
-    }
-  }, [state.index, tabWidth, pillWidth]);
-
-  const animatedPillStyle = useAnimatedStyle(() => ({
-    transform: [{ translateX: pillTranslateX.value }, { scaleX: pillScaleX.value }, { scaleY: pillScaleY.value }],
-    width: pillWidth,
-  }));
 
   // ── Bar & button entrance/exit ──
   const barSquish = useSharedValue(1); // squeezes toward the button when leaving
@@ -228,8 +191,6 @@ const CustomTabBar: React.FC<CustomTabBarProps> = memo(({ state, descriptors, em
   useEffect(() => {
     if (entering) {
       barRise.value = withDelay(ENTRANCE_DELAY - 80, withSpring(1, { damping: 13, stiffness: 150 }));
-      pillScaleX.value = withDelay(ENTRANCE_DELAY + 40, withSpring(1, POP_SPRING));
-      pillScaleY.value = withDelay(ENTRANCE_DELAY + 40, withSpring(1, POP_SPRING));
       buttonPop.value = withDelay(ENTRANCE_DELAY + 4 * ICON_STAGGER, withSpring(1, POP_SPRING));
       ripple.value = withDelay(
         ENTRANCE_DELAY + 4 * ICON_STAGGER + 120,
@@ -309,7 +270,6 @@ const CustomTabBar: React.FC<CustomTabBarProps> = memo(({ state, descriptors, em
       {/* Tab bar */}
       <Animated.View style={[styles.container, { left: 0 }, barStyle]} pointerEvents={leaving ? "none" : "auto"}>
         <View style={styles.row}>
-          <Animated.View style={[styles.slidingPill, animatedPillStyle]} />
           {state.routes.map((route: any, index: number) => {
             const { options } = descriptors[route.key];
             const isFocused = state.index === index;

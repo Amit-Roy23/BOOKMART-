@@ -56,19 +56,22 @@ export const styles = StyleSheet.create({
     borderWidth: 2,
     borderColor: COLORS.primary,
   },
-  slidingPill: {
+  // Thin ring that ripples out from an icon when its tab gets selected
+  ringLayer: {
     position: "absolute",
-    top: rem(0.35),
-    bottom: rem(0.35),
-    backgroundColor: "rgba(0, 128, 128, 0.12)", // Translucent liquid bubble
-    borderRadius: rem(1.5),
-    borderWidth: 1.2,
-    borderColor: "rgba(0, 128, 128, 0.18)",
-    shadowColor: COLORS.primary,
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.15,
-    shadowRadius: 8,
-    elevation: 2,
+    top: 0,
+    left: 0,
+    right: 0,
+    bottom: 0,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  ring: {
+    width: rem(2.7),
+    height: rem(2.7),
+    borderRadius: rem(1.35),
+    borderWidth: 1.5,
+    borderColor: COLORS.primary,
   },
   tabItem: {
     flex: 1,
