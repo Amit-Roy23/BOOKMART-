@@ -19,6 +19,7 @@ import { REVEAL_AFTER_SWITCH, isModeTransitionRunning, runModeTransition } from 
 import { COLORS } from "@/constants/colors";
 import { rem } from "@/utils/responsive";
 import { type PlatformMode } from "@/utils/platformMode";
+import AnimatedTabIcon, { hasAnimatedIcon } from "./AnimatedTabIcon";
 import { styles } from "./CustomTabBar.style";
 
 // Props passed by expo-router's <Tabs tabBar={...}> (SDK 58+): there is no `navigation`
@@ -140,7 +141,11 @@ const AnimatedTabItem: React.FC<AnimatedTabItemProps> = memo(
         style={styles.tabItem}
       >
         <Animated.View style={[styles.iconWrapper, animatedIconStyle]}>
-          <Ionicons name={isFocused ? icons.iconActive : icons.icon} size={rem(1.5)} color={color} />
+          {hasAnimatedIcon(name) ? (
+            <AnimatedTabIcon route={name} focused={isFocused} size={rem(1.6)} />
+          ) : (
+            <Ionicons name={isFocused ? icons.iconActive : icons.icon} size={rem(1.5)} color={color} />
+          )}
         </Animated.View>
       </Pressable>
     );

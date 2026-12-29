@@ -12,7 +12,8 @@ import { NearestBookItem } from "../ui/NearestBooks";
 const { width: SCREEN_WIDTH } = Dimensions.get("window");
 const HORIZONTAL_PADDING = SPACING.lg;
 const COLUMN_GAP = rem(0.5);
-const CARD_WIDTH = (SCREEN_WIDTH - HORIZONTAL_PADDING * 2 - COLUMN_GAP * 2) / 3;
+// Rounded down so 3 cards always fit in a row (exact fractions wrap to 2 on some phones)
+const CARD_WIDTH = Math.floor((SCREEN_WIDTH - HORIZONTAL_PADDING * 2 - COLUMN_GAP * 2) / 3) - 1;
 
 interface ExcellentConditionProps {
   title?: string;
@@ -21,43 +22,41 @@ interface ExcellentConditionProps {
   onSeeAllPress?: () => void;
 }
 
-const BookCard = memo(
-  ({ item, onPress }: { item: NearestBookItem; onPress?: (item: NearestBookItem) => void }) => {
-    const handlePress = useCallback(() => {
-      onPress?.(item);
-    }, [item, onPress]);
+const BookCard = memo(({ item, onPress }: { item: NearestBookItem; onPress?: (item: NearestBookItem) => void }) => {
+  const handlePress = useCallback(() => {
+    onPress?.(item);
+  }, [item, onPress]);
 
-    return (
-      <Pressable onPress={handlePress} style={styles.card}>
-        <View style={styles.coverWrap}>
-          <Image
-            source={{ uri: item.coverUri }}
-            style={styles.coverImg}
-            contentFit="cover"
-            recyclingKey={item.coverUri}
-            cachePolicy="memory-disk"
-          />
-          <View style={styles.mintBadge}>
-            <Ionicons name="sparkles" size={8} color={COLORS.white} />
-            <Text style={styles.mintBadgeText}>MINT</Text>
-          </View>
+  return (
+    <Pressable onPress={handlePress} style={styles.card}>
+      <View style={styles.coverWrap}>
+        <Image
+          source={{ uri: item.coverUri }}
+          style={styles.coverImg}
+          contentFit="cover"
+          recyclingKey={item.coverUri}
+          cachePolicy="memory-disk"
+        />
+        <View style={styles.mintBadge}>
+          <Ionicons name="sparkles" size={8} color={COLORS.white} />
+          <Text style={styles.mintBadgeText}>MINT</Text>
         </View>
+      </View>
 
-        <View style={styles.infoWrap}>
-          <Text numberOfLines={1} style={styles.titleText}>
-            {item.title}
-          </Text>
-          <Text numberOfLines={1} style={styles.authorText}>
-            {item.author}
-          </Text>
-          <View style={styles.footerRow}>
-            <Text style={styles.priceText}>₹{item.price}</Text>
-          </View>
+      <View style={styles.infoWrap}>
+        <Text numberOfLines={1} style={styles.titleText}>
+          {item.title}
+        </Text>
+        <Text numberOfLines={1} style={styles.authorText}>
+          {item.author}
+        </Text>
+        <View style={styles.footerRow}>
+          <Text style={styles.priceText}>₹{item.price}</Text>
         </View>
-      </Pressable>
-    );
-  }
-);
+      </View>
+    </Pressable>
+  );
+});
 
 const ExcellentCondition: React.FC<ExcellentConditionProps> = memo(
   ({ title = "Excellent Condition", books, onBookPress, onSeeAllPress }) => {

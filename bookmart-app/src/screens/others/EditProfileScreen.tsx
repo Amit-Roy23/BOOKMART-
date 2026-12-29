@@ -48,6 +48,7 @@ const EditProfileScreen: React.FC = () => {
   const [dob, setDob] = useState("");
   const [address, setAddress] = useState("");
   const [avatar, setAvatar] = useState<string | null>(null);
+  const [photoRemoved, setPhotoRemoved] = useState(false);
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [showDatePicker, setShowDatePicker] = useState(false);
 
@@ -87,13 +88,20 @@ const EditProfileScreen: React.FC = () => {
     }
   };
 
+  // Removing takes effect on Save, like every other change on this screen
+  const removePhoto = useCallback(() => {
+    setAvatar(null);
+    setPhotoRemoved(true);
+  }, []);
+
   const handleImagePick = useCallback(() => {
-    Alert.alert("Upload Photo", "Choose an option", [
+    Alert.alert(avatar ? "Profile Photo" : "Upload Photo", "Choose an option", [
       { text: "Take Photo", onPress: takePhoto },
       { text: "Choose from Gallery", onPress: pickImage },
+      ...(avatar ? [{ text: "Remove Photo", style: "destructive" as const, onPress: removePhoto }] : []),
       { text: "Cancel", style: "cancel" },
     ]);
-  }, [avatar]);
+  }, [avatar, removePhoto]);
 
   const takePhoto = async () => {
     const permissionResult = await ImagePicker.requestCameraPermissionsAsync();
@@ -109,6 +117,7 @@ const EditProfileScreen: React.FC = () => {
     });
     if (!result.canceled && result.assets && result.assets.length > 0) {
       setAvatar(result.assets[0].uri);
+      setPhotoRemoved(false);
     }
   };
 
@@ -122,6 +131,7 @@ const EditProfileScreen: React.FC = () => {
     });
     if (!result.canceled && result.assets && result.assets.length > 0) {
       setAvatar(result.assets[0].uri);
+      setPhotoRemoved(false);
     }
   };
 
@@ -206,7 +216,9 @@ const EditProfileScreen: React.FC = () => {
     formData.append("date_of_birth", dob.trim());
     formData.append("city_location", address);
 
-    if (avatar && !avatar.startsWith("http")) {
+    if (photoRemoved && !avatar) {
+      formData.append("image", ""); // empty = remove the photo (server deletes the file)
+    } else if (avatar && !avatar.startsWith("http")) {
       const filename = avatar.split("/").pop() || "profile.jpg";
       const match = /\.(\w+)$/.exec(filename);
       const type = match ? `image/${match[1]}` : `image/jpeg`;
@@ -255,7 +267,17 @@ const EditProfileScreen: React.FC = () => {
                   <Ionicons name="camera" size={16} color={COLORS.white} />
                 </TouchableOpacity>
               </View>
-              <Text style={styles.changePhotoText}>Change Profile Photo</Text>
+              <TouchableOpacity onPress={handleImagePick} activeOpacity={0.7} hitSlop={8}>
+                <Text style={styles.changePhotoText}>{avatar ? "Change Profile Photo" : "Add Profile Photo"}</Text>
+              </TouchableOpacity>
+              {avatar ? (
+                <TouchableOpacity onPress={removePhoto} activeOpacity={0.7} hitSlop={8} style={styles.removePhotoBtn}>
+                  <Ionicons name="trash-outline" size={14} color={COLORS.red} />
+                  <Text style={styles.removePhotoText}>Remove photo</Text>
+                </TouchableOpacity>
+              ) : photoRemoved ? (
+                <Text style={styles.removedHint}>Photo will be removed when you save</Text>
+              ) : null}
             </View>
 
             {/* Form Fields Card */}
@@ -416,6 +438,9 @@ const styles = StyleSheet.create({
     color: COLORS.primary,
     marginTop: 4,
   },
+  removePhotoBtn: { flexDirection: "row", alignItems: "center", gap: 4, marginTop: 8 },
+  removePhotoText: { fontSize: rem(0.75), fontFamily: FONTS.manrope.semibold, color: COLORS.red },
+  removedHint: { fontSize: rem(0.72), fontFamily: FONTS.manrope.medium, color: COLORS.textMuted, marginTop: 8 },
   card: {
     backgroundColor: COLORS.white,
     borderRadius: 24,

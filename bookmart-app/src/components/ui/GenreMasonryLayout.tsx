@@ -212,6 +212,9 @@ const GenreMasonryLayout = memo(({ genreTitle }: GenreMasonryLayoutProps) => {
           data={processedData}
           renderItem={renderItem}
           numColumns={2}
+          // Masonry: each column stacks on its own, so the next book sits right under the
+          // title instead of leaving a gap the height of the tall card beside it
+          masonry
           getItemType={(item: any) => item.type}
           contentContainerStyle={{
             paddingHorizontal: PADDING_HORIZONTAL - COLUMN_GAP / 2,
