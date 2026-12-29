@@ -400,8 +400,25 @@ async function storeHome(ctx: Ctx) {
     .map((g) => genreOut(g, counts.get(g._id) ?? 0))
     .sort((a, b) => b.total_books_count - a.total_books_count);
 
+  // Authors with books in the store, most stocked first (same section as the marketplace home).
+  const authorCounts = new Map<number, number>();
+  for (const b of books.values())
+    for (const a of b.author_ids ?? []) authorCounts.set(a, (authorCounts.get(a) ?? 0) + 1);
+  const authorDocs = await load('authors', [...authorCounts.keys()]);
+  const authors = [...authorDocs.values()]
+    .map((a) => ({
+      id: a._id,
+      name: a.name,
+      image_url: absoluteUrl(ctx.origin, a.image_url),
+      bio: a.bio ?? '',
+      books_in_store: authorCounts.get(a._id) ?? 0,
+    }))
+    .sort((a, b) => b.books_in_store - a.books_in_store || a.name.localeCompare(b.name))
+    .slice(0, 15);
+
   const uid = ctx.userId;
   return json({
+    authors,
     // Managed in the admin panel; the app shows them in order.
     banners: (await storeBanners(FREE_DELIVERY_ABOVE))
       .filter((b) => b.active)
