@@ -109,7 +109,6 @@ const ProfileScreen = () => {
   });
   const boostsEnabled = storeConfig?.boosts_enabled === true;
   const [menuVisible, setMenuVisible] = useState(false);
-  const [ispublic, setIsPublic] = useState(true);
   const [logoutVisible, setLogoutVisible] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
   const {
@@ -242,28 +241,14 @@ const ProfileScreen = () => {
             />
             <Divider />
 
-            {ispublic ? (
-              <Menu.Item
-                leadingIcon="flag-outline"
-                onPress={() => {
-                  closeMenu();
-                  router.push({
-                    pathname: "/(screens)/Report",
-                    params: { initialTab: "User" },
-                  });
-                }}
-                title="Report"
-              />
-            ) : (
-              <Menu.Item
-                leadingIcon="delete-outline"
-                onPress={() => {
-                  closeMenu();
-                  router.push("/(screens)/DeleteAccount");
-                }}
-                title="Delete Account"
-              />
-            )}
+            <Menu.Item
+              leadingIcon="delete-outline"
+              onPress={() => {
+                closeMenu();
+                router.push("/(screens)/DeleteAccount");
+              }}
+              title="Delete Account"
+            />
           </Menu>
         </View>
 

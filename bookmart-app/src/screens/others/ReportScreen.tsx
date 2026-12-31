@@ -10,8 +10,10 @@ import { Ionicons } from "@expo/vector-icons";
 import { useNavigation, useRoute } from "expo-router";
 import { Image } from "expo-image";
 import { StatusBar } from "expo-status-bar";
+import { useQuery } from "@tanstack/react-query";
 import React, { useState } from "react";
 import {
+  ActivityIndicator,
   Alert,
   Dimensions,
   KeyboardAvoidingView,
@@ -138,12 +140,78 @@ const REASON_OPTIONS = [
   "Other",
 ];
 
+const coverOf = (listing: any): string | undefined => {
+  const images: any[] = listing?.listing_images ?? [];
+  const front = images.find((img) => String(img.label || "").toUpperCase() === "FRONT_COVER");
+  return front?.image_url || images[0]?.image_url || listing?.book?.cover_url || undefined;
+};
+const authorsOf = (listing: any): string =>
+  (listing?.book?.authors ?? [])
+    .map((a: any) => (typeof a === "string" ? a : a?.name))
+    .filter(Boolean)
+    .join(", ");
+const initialsOf = (name?: string) =>
+  (name || "?")
+    .split(/\s+/)
+    .filter(Boolean)
+    .slice(0, 2)
+    .map((w) => w[0]!.toUpperCase())
+    .join("");
+const joinedOf = (iso?: string) => {
+  if (!iso) return null;
+  const d = new Date(iso);
+  return Number.isNaN(d.getTime()) ? null : `Joined ${d.toLocaleString("en-IN", { month: "short", year: "numeric" })}`;
+};
+
 export default function ReportScreen() {
   const insets = useSafeAreaInsets();
   const navigation = useNavigation<any>();
   const route = useRoute<any>();
 
-  const initialTab = route.params?.initialTab || "Listing";
+  // What is being reported. From a book page: the listing (and its seller can be reported
+  // too). From a seller's profile: the user.
+  const listingId: string | undefined = route.params?.listingId ? String(route.params.listingId) : undefined;
+
+  // Same query keys as the book page / seller profile, so their data shows instantly from cache.
+  const listingQuery = useQuery({
+    queryKey: ["listing", listingId],
+    queryFn: async () => (await api.get(`/api/v1/marketplace/listings/${listingId}/`)).data,
+    enabled: !!listingId,
+  });
+  const listing = listingQuery.data;
+
+  const reportedUserId: string | undefined = route.params?.userId
+    ? String(route.params.userId)
+    : listing?.seller?.id != null
+      ? String(listing.seller.id)
+      : undefined;
+
+  const userQuery = useQuery({
+    queryKey: ["public-profile", reportedUserId],
+    queryFn: async () => (await api.get(`/api/v1/core/profile/user/${reportedUserId}/`)).data,
+    enabled: !!reportedUserId,
+  });
+  const person = userQuery.data;
+
+  const { data: me } = useQuery({
+    queryKey: ["userProfile"],
+    queryFn: async () => (await api.get("/api/v1/core/profile/me/")).data,
+  });
+  const myId = me?.user_id != null ? String(me.user_id) : undefined;
+
+  const hasListing = !!listingId;
+  const hasUser = !!reportedUserId;
+  const showTabs = hasListing && hasUser;
+
+  const requestedTab: "Listing" | "User" = route.params?.initialTab === "User" ? "User" : "Listing";
+  const initialTab: "Listing" | "User" =
+    requestedTab === "Listing"
+      ? hasListing || !route.params?.userId
+        ? "Listing"
+        : "User"
+      : hasUser
+        ? "User"
+        : "Listing";
   const [activeTab, setActiveTab] = useState<"Listing" | "User">(initialTab);
 
   // Listing Flow State
@@ -171,8 +239,15 @@ export default function ReportScreen() {
     ],
   }));
 
-  const listingId = route.params?.listingId;
-  const reportedUserId = route.params?.userId;
+  // You can't report your own book or yourself (the server refuses it too).
+  const isOwnTarget =
+    !!myId &&
+    (activeTab === "Listing"
+      ? listing?.seller?.id != null && String(listing.seller.id) === myId
+      : reportedUserId === myId);
+  const targetQuery = activeTab === "Listing" ? listingQuery : userQuery;
+  const hasTarget = activeTab === "Listing" ? hasListing : hasUser;
+  const targetReady = hasTarget && !!targetQuery.data && !isOwnTarget;
 
   const handleSubmit = async () => {
     const isListing = activeTab === "Listing";
@@ -214,6 +289,7 @@ export default function ReportScreen() {
   };
 
   const handleNext = () => {
+    if (!targetReady) return;
     if (activeTab === "Listing") {
       if (listingStep === 1 && !listingCategory) {
         Alert.alert("Please select a category.");
@@ -300,52 +376,129 @@ export default function ReportScreen() {
   );
 
   const renderItemCard = () => {
-    if (activeTab === "Listing") {
+    if (!hasTarget) {
       return (
-        <View style={styles.itemCard}>
-          <Image
-            source={{
-              uri: "https://m.media-amazon.com/images/I/81wgcld4wxL._AC_UF1000,1000_QL80_.jpg",
-            }}
-            style={styles.itemImage}
-            contentFit="cover"
-          />
+        <View style={[styles.itemCard, styles.noticeCard]}>
+          <Ionicons name="flag-outline" size={22} color={COLORS.textMuted} />
           <View style={styles.itemInfo}>
-            <Text style={styles.itemTitle} numberOfLines={1}>
-              Atomic Habits by James Clear
-            </Text>
-            <Text style={styles.itemSubtitle} numberOfLines={1}>
-              Listed by BookNook Store
-            </Text>
-            <View style={styles.badgeContainer}>
-              <Text style={styles.badgeText}>LST-8821</Text>
-            </View>
-          </View>
-          <TouchableOpacity style={styles.changeBtn}>
-            <Ionicons name="refresh-outline" size={14} color={COLORS.textMuted} />
-            <Text style={styles.changeBtnText}>Change</Text>
-          </TouchableOpacity>
-        </View>
-      );
-    } else {
-      return (
-        <View style={styles.itemCard}>
-          <Image
-            source={{ uri: "https://i.pravatar.cc/150?u=amitroy" }}
-            style={[styles.itemImage, { borderRadius: 30 }]}
-            contentFit="cover"
-          />
-          <View style={styles.itemInfo}>
-            <Text style={styles.itemTitle} numberOfLines={1}>
-              Amit Roy
-            </Text>
-            <Text style={styles.itemSubtitle} numberOfLines={1}>
-              @amitroy_99
+            <Text style={styles.itemTitle}>Nothing selected to report</Text>
+            <Text style={styles.noticeText}>
+              To report a book, open it and tap “Report this listing”. To report a person, open their profile, tap ⋮ and
+              choose “Report User”.
             </Text>
           </View>
         </View>
       );
     }
+
+    if (targetQuery.isLoading) {
+      return (
+        <View style={[styles.itemCard, styles.noticeCard]}>
+          <ActivityIndicator color={COLORS.primary} />
+          <Text style={styles.noticeText}>Loading {activeTab === "Listing" ? "the book" : "the profile"}…</Text>
+        </View>
+      );
+    }
+
+    if (!targetQuery.data) {
+      return (
+        <View style={[styles.itemCard, styles.noticeCard]}>
+          <Ionicons name="cloud-offline-outline" size={22} color={COLORS.textMuted} />
+          <View style={styles.itemInfo}>
+            <Text style={styles.itemTitle}>Couldn't load this {activeTab === "Listing" ? "book" : "profile"}</Text>
+            <Text style={styles.noticeText}>It may have been removed, or you're offline.</Text>
+          </View>
+          <TouchableOpacity style={styles.changeBtn} onPress={() => targetQuery.refetch()}>
+            <Ionicons name="refresh-outline" size={14} color={COLORS.textMuted} />
+            <Text style={styles.changeBtnText}>Retry</Text>
+          </TouchableOpacity>
+        </View>
+      );
+    }
+
+    let card: React.ReactNode;
+    if (activeTab === "Listing") {
+      const cover = coverOf(listing);
+      const authors = authorsOf(listing);
+      const price = parseFloat(listing?.price);
+      card = (
+        <View style={styles.itemCard}>
+          {cover ? (
+            <Image source={{ uri: cover }} style={styles.itemImage} contentFit="cover" />
+          ) : (
+            <View style={[styles.itemImage, styles.placeholder]}>
+              <Ionicons name="book-outline" size={24} color={COLORS.primary} />
+            </View>
+          )}
+          <View style={styles.itemInfo}>
+            <Text style={styles.itemTitle} numberOfLines={1}>
+              {listing?.book?.title || "Untitled book"}
+            </Text>
+            {authors ? (
+              <Text style={styles.itemSubtitle} numberOfLines={1}>
+                by {authors}
+              </Text>
+            ) : null}
+            <Text style={styles.itemSubtitle} numberOfLines={1}>
+              Listed by {listing?.seller?.full_name || "a seller"}
+              {Number.isFinite(price) ? ` · ₹${Math.round(price)}` : ""}
+            </Text>
+            <View style={styles.badgeContainer}>
+              <Text style={styles.badgeText}>Listing #{listing?.id}</Text>
+            </View>
+          </View>
+        </View>
+      );
+    } else {
+      const avatar =
+        person?.image ||
+        (listing?.seller?.id != null && String(listing.seller.id) === reportedUserId
+          ? listing.seller.profile_image
+          : undefined);
+      const details = [person?.city_location, person?.college?.name, joinedOf(person?.joined)].filter(Boolean);
+      card = (
+        <View style={styles.itemCard}>
+          {avatar ? (
+            <Image source={{ uri: avatar }} style={[styles.itemImage, { borderRadius: 30 }]} contentFit="cover" />
+          ) : (
+            <View style={[styles.itemImage, styles.placeholder, { borderRadius: 30 }]}>
+              <Text style={styles.initials}>{initialsOf(person?.full_name)}</Text>
+            </View>
+          )}
+          <View style={styles.itemInfo}>
+            <Text style={styles.itemTitle} numberOfLines={1}>
+              {person?.full_name || "Bookmart user"}
+            </Text>
+            {details.length ? (
+              <Text style={styles.itemSubtitle} numberOfLines={2}>
+                {details.join(" · ")}
+              </Text>
+            ) : null}
+            {hasListing ? (
+              <View style={styles.badgeContainer}>
+                <Text style={styles.badgeText}>Seller of this book</Text>
+              </View>
+            ) : null}
+          </View>
+        </View>
+      );
+    }
+
+    return (
+      <>
+        {card}
+        {isOwnTarget ? (
+          <View style={styles.ownNotice}>
+            <Ionicons name="information-circle-outline" size={18} color={COLORS.primary} />
+            <Text style={styles.ownNoticeText}>
+              {activeTab === "Listing"
+                ? "This is your own listing, so you can't report it."
+                : "You can't report yourself."}
+            </Text>
+          </View>
+        ) : null}
+      </>
+    );
   };
 
   const renderStepper = () => {
@@ -474,11 +627,11 @@ export default function ReportScreen() {
       <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === "ios" ? "padding" : undefined}>
         <ScrollView contentContainerStyle={styles.scrollContent} showsVerticalScrollIndicator={false}>
           {renderWarning()}
-          {renderTabs()}
+          {showTabs && renderTabs()}
           {renderItemCard()}
-          {renderStepper()}
+          {targetReady && renderStepper()}
 
-          {activeTab === "Listing" && (
+          {targetReady && activeTab === "Listing" && (
             <>
               {listingStep === 1 && renderListingStep1()}
               {listingStep === 2 && renderListingStep2()}
@@ -486,7 +639,7 @@ export default function ReportScreen() {
             </>
           )}
 
-          {activeTab === "User" && (
+          {targetReady && activeTab === "User" && (
             <>
               {userStep === 1 && renderUserStep1()}
               {userStep === 2 && renderDetailsStep("User")}
@@ -495,18 +648,20 @@ export default function ReportScreen() {
         </ScrollView>
       </KeyboardAvoidingView>
 
-      <View style={[styles.bottomContainer, { bottom: insets.bottom > 0 ? insets.bottom + 8 : rem(1.0) }]}>
-        {(activeTab === "Listing" ? listingStep : userStep) === (activeTab === "Listing" ? 3 : 2) ? (
-          <Button
-            title="Submit Report"
-            onPress={handleNext}
-            loading={isSubmitting}
-            style={{ backgroundColor: COLORS.red }}
-          />
-        ) : (
-          <Button title="Next" onPress={handleNext} />
-        )}
-      </View>
+      {targetReady && (
+        <View style={[styles.bottomContainer, { bottom: insets.bottom > 0 ? insets.bottom + 8 : rem(1.0) }]}>
+          {(activeTab === "Listing" ? listingStep : userStep) === (activeTab === "Listing" ? 3 : 2) ? (
+            <Button
+              title="Submit Report"
+              onPress={handleNext}
+              loading={isSubmitting}
+              style={{ backgroundColor: COLORS.red }}
+            />
+          ) : (
+            <Button title="Next" onPress={handleNext} />
+          )}
+        </View>
+      )}
     </View>
   );
 }
@@ -623,6 +778,40 @@ const styles = StyleSheet.create({
   badgeText: {
     fontSize: rem(0.625),
     fontFamily: FONTS.manrope.bold,
+    color: COLORS.primary,
+  },
+  noticeCard: {
+    gap: SPACING.md,
+  },
+  noticeText: {
+    fontSize: rem(0.72),
+    fontFamily: FONTS.manrope.medium,
+    color: COLORS.textMuted,
+    lineHeight: 18,
+  },
+  placeholder: {
+    backgroundColor: COLORS.secondary,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  initials: {
+    fontSize: rem(1.1),
+    fontFamily: FONTS.montserrat.bold,
+    color: COLORS.primary,
+  },
+  ownNotice: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 8,
+    marginTop: SPACING.sm,
+    padding: SPACING.sm,
+    borderRadius: 12,
+    backgroundColor: COLORS.secondary,
+  },
+  ownNoticeText: {
+    flex: 1,
+    fontSize: rem(0.75),
+    fontFamily: FONTS.manrope.semibold,
     color: COLORS.primary,
   },
   changeBtn: {
