@@ -1,37 +1,34 @@
 import React, { memo, useEffect } from "react";
+import { StyleSheet, View } from "react-native";
 import Animated, {
   Easing,
   type SharedValue,
-  useAnimatedProps,
+  useAnimatedStyle,
   useSharedValue,
   withTiming,
 } from "react-native-reanimated";
-import Svg, { Circle, G, Path, Rect } from "react-native-svg";
+import Svg, { Circle, Path, Rect } from "react-native-svg";
 
 import { COLORS } from "@/constants/colors";
 
 /**
  * Tab icons that act out what they mean when selected: the cart rolls in and a book drops
- * into it, the person's head drops onto the shoulders, the plus morphs out of a dot, the
- * chart bars dance like an equalizer, the receipt prints and gets a tick, and so on.
+ * into it, the head drops onto the shoulders, a dot spins out into a plus, the chart bars
+ * dance like an equalizer, the receipt prints and gets a tick, and so on.
  *
- * Unselected icons are plain grey outlines. Selecting one turns it solid teal and plays its
- * story once (~1 s); leaving it switches straight back to the outline.
+ * Built for smoothness: every part of an icon is its own static SVG layer, drawn once and
+ * always mounted. The animation only moves, scales, rotates and fades those layers, which
+ * runs entirely on the UI thread / GPU. Nothing is redrawn or re-rendered while it plays,
+ * so it stays smooth even while the new screen is opening.
  *
- * Only plain SVG attributes are animated (path data, sizes, positions, opacity), so it
- * runs the same on Android, iOS and web. Drawn on a 24×24 grid.
+ * Shapes are drawn on a 24×24 grid; origins below are in that grid too.
  */
-
-const AG = Animated.createAnimatedComponent(G);
-const ARect = Animated.createAnimatedComponent(Rect);
-const ACircle = Animated.createAnimatedComponent(Circle);
-const APath = Animated.createAnimatedComponent(Path);
 
 const ACTIVE = COLORS.primary;
 const INACTIVE = COLORS.textMuted;
 const DETAIL = "#FFFFFF";
 const STROKE = 1.8;
-const DURATION = 1050; // the whole select story, ms
+const DURATION = 1050; // the whole select animation, ms
 
 // ── Timing helpers (run on the UI thread) ─────────────────
 
@@ -61,76 +58,84 @@ const easeOut = (t: number) => {
   "worklet";
   return 1 - Math.pow(1 - t, 3);
 };
+/** Tiny scales can flicker on some GPUs; keep them just above zero. */
+const sc = (s: number) => {
+  "worklet";
+  return Math.max(0.001, s);
+};
 
-// ── Building blocks ───────────────────────────────────────
+// ── Layer: one static part of an icon that only gets transformed ──
 
 type P = SharedValue<number>;
+/** Given progress (0..1) and px-per-grid-unit, returns opacity and transforms. */
+type Anim = (v: number, k: number) => { opacity?: number; transform?: any[] };
 
-/** Children fade in over [a, b]. */
-const Fade = ({ p, a, b, children }: { p: P; a: number; b: number; children: React.ReactNode }) => {
-  const props = useAnimatedProps(() => ({ opacity: seg(p.value, a, b) }));
-  return <AG animatedProps={props}>{children}</AG>;
-};
-
-/** A path whose shape is worked out from the progress on every frame. */
-const MovingPath = ({ p, d, ...rest }: { p: P; d: (p: number) => string } & Record<string, any>) => {
-  const props = useAnimatedProps(() => ({ d: d(p.value) }));
-  return <APath animatedProps={props} {...rest} />;
-};
-
-/** A white bar that grows from its bottom or left edge over [a, b], with an overshoot. */
-const GrowRect = ({
+const Layer = ({
   p,
-  a,
-  b,
-  x,
-  y,
-  w,
-  h,
-  from,
-  fill = DETAIL,
+  size,
+  origin = [12, 12],
+  anim,
+  children,
 }: {
   p: P;
-  a: number;
-  b: number;
-  x: number;
-  y: number;
-  w: number;
-  h: number;
-  from: "bottom" | "left";
-  fill?: string;
+  size: number;
+  origin?: [number, number];
+  anim: Anim;
+  children: React.ReactNode;
 }) => {
-  const props = useAnimatedProps(() => {
-    const t = backOut(seg(p.value, a, b));
-    const show = t > 0 ? 1 : 0;
-    return from === "bottom"
-      ? { x, width: w, height: h * t, y: y + h - h * t, opacity: show }
-      : { x, width: w * t, y, height: h, opacity: show };
-  });
-  return <ARect animatedProps={props} rx={0.9} fill={fill} />;
+  const k = size / 24;
+  const style = useAnimatedStyle(() => anim(p.value, k));
+  return (
+    <Animated.View
+      pointerEvents="none"
+      style={[
+        { position: "absolute", left: 0, top: 0, width: size, height: size },
+        { transformOrigin: `${(origin[0] / 24) * 100}% ${(origin[1] / 24) * 100}% 0` },
+        style,
+      ]}
+    >
+      <Svg width={size} height={size} viewBox="0 0 24 24">
+        {children}
+      </Svg>
+    </Animated.View>
+  );
 };
 
-/** A circle that pops from nothing to full size over [a, b]. */
-const PopCircle = ({
-  p,
-  a,
-  b,
-  cx,
-  cy,
-  r,
-  fill = DETAIL,
-}: {
-  p: P;
-  a: number;
-  b: number;
-  cx: number;
-  cy: number;
-  r: number;
-  fill?: string;
-}) => {
-  const props = useAnimatedProps(() => ({ r: Math.max(0, r * backOut(seg(p.value, a, b))) }));
-  return <ACircle animatedProps={props} cx={cx} cy={cy} fill={fill} />;
-};
+/** Common animations. */
+const fadeIn =
+  (a: number, b: number): Anim =>
+  (v) => {
+    "worklet";
+    return { opacity: seg(v, a, b) };
+  };
+const popIn =
+  (a: number, b: number): Anim =>
+  (v) => {
+    "worklet";
+    const t = seg(v, a, b);
+    return { opacity: t > 0 ? 1 : 0, transform: [{ scale: sc(backOut(t)) }] };
+  };
+const growY =
+  (a: number, b: number): Anim =>
+  (v) => {
+    "worklet";
+    const t = seg(v, a, b);
+    return { opacity: t > 0 ? 1 : 0, transform: [{ scaleY: sc(backOut(t)) }] };
+  };
+const growX =
+  (a: number, b: number): Anim =>
+  (v) => {
+    "worklet";
+    const t = seg(v, a, b);
+    return { opacity: t > 0 ? 1 : 0, transform: [{ scaleX: sc(backOut(t)) }] };
+  };
+const dropIn =
+  (a: number, b: number, from: number): Anim =>
+  (v, k) => {
+    "worklet";
+    const t = seg(v, a, b);
+    return { opacity: t > 0 ? 1 : 0, transform: [{ translateY: from * k * (1 - bounceOut(t)) }] };
+  };
 
 const outline = {
   stroke: INACTIVE,
@@ -140,25 +145,20 @@ const outline = {
   fill: "none",
 };
 const solid = { fill: ACTIVE, stroke: ACTIVE, strokeWidth: STROKE, strokeLinejoin: "round" as const };
-const whiteLine = {
-  stroke: DETAIL,
-  strokeWidth: 1.8,
-  strokeLinecap: "round" as const,
-  strokeLinejoin: "round" as const,
-  fill: "none",
-};
 
-type IconDef = { Outline: React.FC; Active: React.FC<{ p: P }> };
+type IconProps = { p: P; size: number };
+type IconDef = { Outline: React.FC; Active: React.FC<IconProps> };
 
-// ── Home: house lands, door rises, chimney puffs smoke ────
+// ── Home: house lands, chimney grows, door rises, smoke puffs ──
 
 const HOUSE = "M4 10.5 12 4l8 6.5V19a1.5 1.5 0 0 1-1.5 1.5h-13A1.5 1.5 0 0 1 4 19z";
-const Smoke = ({ p }: { p: P }) => {
-  const props = useAnimatedProps(() => {
-    const t = seg(p.value, 0.5, 1);
-    return { cy: 4.6 - 4 * easeOut(t), r: 0.6 + 1.1 * t, opacity: t <= 0 ? 0 : 0.9 * (1 - t) };
-  });
-  return <ACircle animatedProps={props} cx={17.2} fill={ACTIVE} />;
+const smoke: Anim = (v, k) => {
+  "worklet";
+  const t = seg(v, 0.5, 1);
+  return {
+    opacity: t <= 0 ? 0 : 0.9 * (1 - t),
+    transform: [{ translateY: -4 * k * easeOut(t) }, { scale: 0.5 + 0.9 * t }],
+  };
 };
 const Home: IconDef = {
   Outline: () => (
@@ -167,104 +167,82 @@ const Home: IconDef = {
       <Path d="M10 20.5v-5h4v5" {...outline} />
     </>
   ),
-  Active: ({ p }) => (
+  Active: ({ p, size }) => (
     <>
-      {/* The house drops onto the ground with a little bounce */}
-      <MovingPath
-        p={p}
-        d={(v: number) => {
-          "worklet";
-          const dy = -7 * (1 - bounceOut(seg(v, 0, 0.38)));
-          return `M4 ${10.5 + dy} 12 ${4 + dy}l8 6.5V${19 + dy}a1.5 1.5 0 0 1-1.5 1.5h-13A1.5 1.5 0 0 1 4 ${19 + dy}z`;
-        }}
-        {...solid}
-      />
-      {/* Chimney grows, door rises, a puff of smoke drifts up */}
-      <GrowRect p={p} a={0.36} b={0.52} x={15.8} y={5} w={2.8} h={3.6} from="bottom" fill={ACTIVE} />
-      <GrowRect p={p} a={0.42} b={0.66} x={10} y={14.2} w={4} h={6.3} from="bottom" />
-      <Smoke p={p} />
+      <Layer p={p} size={size} origin={[17.2, 9.4]} anim={growY(0.36, 0.52)}>
+        <Rect x={15.8} y={5} width={2.8} height={4.4} rx={0.5} fill={ACTIVE} />
+      </Layer>
+      <Layer p={p} size={size} anim={dropIn(0, 0.38, -7)}>
+        <Path d={HOUSE} {...solid} />
+      </Layer>
+      <Layer p={p} size={size} origin={[12, 20.5]} anim={growY(0.42, 0.66)}>
+        <Rect x={10} y={14.2} width={4} height={6.3} rx={0.9} fill={DETAIL} />
+      </Layer>
+      <Layer p={p} size={size} origin={[17.2, 3.4]} anim={smoke}>
+        <Circle cx={17.2} cy={3.4} r={1.2} fill={ACTIVE} />
+      </Layer>
     </>
   ),
 };
 
 // ── Create: a dot swells, collapses and spins out into a plus ──
 
-/** A plus shape (12 corners) rotated by `deg` and scaled by `s` around the centre. */
-const plusPath = (deg: number, s: number) => {
+const PLUS = "M11.05 7.8h1.9v3.25h3.25v1.9h-3.25v3.25h-1.9v-3.25H7.8v-1.9h3.25z";
+const swell: Anim = (v) => {
   "worklet";
-  const a = 4.2 * s; // arm half-length
-  const w = 0.95 * s; // arm half-thickness
-  const pts = [
-    [-w, -a],
-    [w, -a],
-    [w, -w],
-    [a, -w],
-    [a, w],
-    [w, w],
-    [w, a],
-    [-w, a],
-    [-w, w],
-    [-a, w],
-    [-a, -w],
-    [-w, -w],
-  ];
-  const r = (deg * Math.PI) / 180;
-  const c = Math.cos(r);
-  const sn = Math.sin(r);
-  let d = "";
-  for (let i = 0; i < pts.length; i++) {
-    const x = 12 + pts[i][0] * c - pts[i][1] * sn;
-    const y = 12 + pts[i][0] * sn + pts[i][1] * c;
-    d += (i === 0 ? "M" : "L") + x.toFixed(2) + " " + y.toFixed(2);
-  }
-  return d + "Z";
+  const grow = easeOut(seg(v, 0.18, 0.4));
+  const shrink = seg(v, 0.4, 0.56);
+  const s = grow * (1 - shrink);
+  return { opacity: s > 0.01 ? 1 : 0, transform: [{ scale: sc(s) }] };
 };
-const SwellDot = ({ p }: { p: P }) => {
-  const props = useAnimatedProps(() => {
-    const grow = easeOut(seg(p.value, 0.18, 0.4));
-    const shrink = seg(p.value, 0.4, 0.56);
-    return { r: Math.max(0, 5.2 * grow * (1 - shrink)) };
-  });
-  return <ACircle animatedProps={props} cx={12} cy={12} fill={DETAIL} />;
+const spinIn: Anim = (v) => {
+  "worklet";
+  const t = seg(v, 0.48, 0.92);
+  return {
+    opacity: t > 0 ? 1 : 0,
+    transform: [{ rotate: `${-135 * (1 - easeOut(t))}deg` }, { scale: sc(backOut(t)) }],
+  };
 };
 const Create: IconDef = {
   Outline: () => (
     <>
-      <Path d="M12 3.4a8.6 8.6 0 1 1 0 17.2 8.6 8.6 0 0 1 0-17.2z" {...outline} />
+      <Circle cx={12} cy={12} r={8.6} {...outline} />
       <Path d="M12 8.4v7.2M8.4 12h7.2" {...outline} />
     </>
   ),
-  Active: ({ p }) => (
+  Active: ({ p, size }) => (
     <>
-      <PopCircle p={p} a={0} b={0.22} cx={12} cy={12} r={9.5} fill={ACTIVE} />
-      <SwellDot p={p} />
-      <MovingPath
-        p={p}
-        d={(v: number) => {
-          "worklet";
-          const t = seg(v, 0.48, 0.92);
-          return plusPath(-135 * (1 - easeOut(t)), backOut(t));
-        }}
-        fill={DETAIL}
-      />
+      <Layer p={p} size={size} anim={popIn(0, 0.22)}>
+        <Circle cx={12} cy={12} r={9.5} fill={ACTIVE} />
+      </Layer>
+      <Layer p={p} size={size} anim={swell}>
+        <Circle cx={12} cy={12} r={5.2} fill={DETAIL} />
+      </Layer>
+      <Layer p={p} size={size} anim={spinIn}>
+        <Path d={PLUS} fill={DETAIL} />
+      </Layer>
     </>
   ),
 };
 
 // ── Analytics: the bars dance like an equalizer, then settle ──
 
-const EqBar = ({ p, x, top, delay }: { p: P; x: number; top: number; delay: number }) => {
-  const bottom = 17.4;
-  const full = bottom - top;
-  const props = useAnimatedProps(() => {
-    const t = seg(p.value, 0.2 + delay, 0.9);
-    // Shoots up, dips, rises again, settles: a damped wave on top of the final height
+const BAR_BOTTOM = 17.4;
+const eq =
+  (top: number, delay: number): Anim =>
+  (v) => {
+    "worklet";
+    const t = seg(v, 0.2 + delay, 0.9);
+    // Shoots up, dips, rises again, settles: a damped wave around the final height
     const wave = t <= 0 ? 0 : 1 - Math.cos(t * Math.PI * 3.2) * Math.pow(1 - t, 1.6);
-    const h = Math.max(0, Math.min(13, full * wave));
-    return { y: bottom - h, height: h, opacity: t > 0 ? 1 : 0 };
-  });
-  return <ARect animatedProps={props} x={x} width={2.4} rx={1} fill={DETAIL} />;
-};
+    const maxScale = 12.6 / (BAR_BOTTOM - top); // never taller than the box
+    return { opacity: t > 0 ? 1 : 0, transform: [{ scaleY: sc(Math.min(maxScale, wave)) }] };
+  };
+const Bar = ({ p, size, x, top, delay }: IconProps & { x: number; top: number; delay: number }) => (
+  <Layer p={p} size={size} origin={[x + 1.2, BAR_BOTTOM]} anim={eq(top, delay)}>
+    <Rect x={x} y={top} width={2.4} height={BAR_BOTTOM - top} rx={1} fill={DETAIL} />
+  </Layer>
+);
 const Analytics: IconDef = {
   Outline: () => (
     <>
@@ -272,20 +250,25 @@ const Analytics: IconDef = {
       <Path d="M8 16.4v-4M12 16.4V8M16 16.4v-6" {...outline} />
     </>
   ),
-  Active: ({ p }) => (
+  Active: ({ p, size }) => (
     <>
-      <Fade p={p} a={0} b={0.16}>
+      <Layer p={p} size={size} anim={fadeIn(0, 0.16)}>
         <Rect x={3.6} y={3.6} width={16.8} height={16.8} rx={4} {...solid} />
-      </Fade>
-      <EqBar p={p} x={6.8} top={12.2} delay={0} />
-      <EqBar p={p} x={10.8} top={7.2} delay={0.06} />
-      <EqBar p={p} x={14.8} top={10} delay={0.12} />
+      </Layer>
+      <Bar p={p} size={size} x={6.8} top={12.2} delay={0} />
+      <Bar p={p} size={size} x={10.8} top={7.2} delay={0.06} />
+      <Bar p={p} size={size} x={14.8} top={10} delay={0.12} />
     </>
   ),
 };
 
-// ── Profile: shoulders rise, the head drops on and bounces, a wink of light ──
+// ── Profile: shoulders rise, the head drops on and bounces, a shine appears ──
 
+const rise: Anim = (v, k) => {
+  "worklet";
+  const t = seg(v, 0.02, 0.3);
+  return { opacity: t > 0 ? 1 : 0, transform: [{ translateY: 8 * k * (1 - backOut(t)) }] };
+};
 const Person: IconDef = {
   Outline: () => (
     <>
@@ -293,35 +276,28 @@ const Person: IconDef = {
       <Path d="M5 20.2c0-3.7 3.1-6.4 7-6.4s7 2.7 7 6.4" {...outline} />
     </>
   ),
-  Active: ({ p }) => {
-    const head = useAnimatedProps(() => {
-      const t = seg(p.value, 0.24, 0.72);
-      return { cy: -5 + 13 * bounceOut(t), opacity: t > 0 ? 1 : 0 };
-    });
-    const shine = useAnimatedProps(() => {
-      const t = seg(p.value, 0.72, 0.95);
-      return { r: 1.1 * backOut(t), cy: -5 + 13 * bounceOut(seg(p.value, 0.24, 0.72)) - 1.2 };
-    });
-    return (
-      <>
-        <MovingPath
-          p={p}
-          d={(v: number) => {
-            "worklet";
-            const dy = 8 * (1 - backOut(seg(v, 0.02, 0.3)));
-            return `M5 ${20.2 + dy}c0-3.7 3.1-6.4 7-6.4s7 2.7 7 6.4z`;
-          }}
-          {...solid}
-        />
-        <ACircle animatedProps={head} cx={12} r={4.3} fill={ACTIVE} />
-        <ACircle animatedProps={shine} cx={13.3} fill={DETAIL} />
-      </>
-    );
-  },
+  Active: ({ p, size }) => (
+    <>
+      <Layer p={p} size={size} anim={rise}>
+        <Path d="M5 20.2c0-3.7 3.1-6.4 7-6.4s7 2.7 7 6.4z" {...solid} />
+      </Layer>
+      <Layer p={p} size={size} anim={dropIn(0.24, 0.72, -13)}>
+        <Circle cx={12} cy={8} r={4.3} fill={ACTIVE} />
+      </Layer>
+      <Layer p={p} size={size} origin={[13.3, 6.8]} anim={popIn(0.72, 0.95)}>
+        <Circle cx={13.3} cy={6.8} r={1.1} fill={DETAIL} />
+      </Layer>
+    </>
+  ),
 };
 
 // ── Shop: the awning drops down, its scallops pop, the door slides open ──
 
+const doorOpen: Anim = (v) => {
+  "worklet";
+  const t = easeOut(seg(v, 0.7, 0.95));
+  return { opacity: t < 1 ? 1 : 0, transform: [{ scaleX: sc(1 - t) }] };
+};
 const Shop: IconDef = {
   Outline: () => (
     <>
@@ -329,57 +305,45 @@ const Shop: IconDef = {
       <Path d="M5.2 10.4v9.2h13.6v-9.2M10 19.6v-4.4h4v4.4" {...outline} />
     </>
   ),
-  Active: ({ p }) => {
-    const door = useAnimatedProps(() => {
-      // A teal panel slides aside to "open" the white doorway
-      const t = easeOut(seg(p.value, 0.7, 0.95));
-      return { width: Math.max(0, 3.8 * (1 - t)) };
-    });
-    return (
-      <>
-        <GrowRect p={p} a={0} b={0.24} x={5.2} y={10} w={13.6} h={9.8} from="bottom" fill={ACTIVE} />
-        <MovingPath
-          p={p}
-          d={(v: number) => {
-            "worklet";
-            const dy = -9 * (1 - bounceOut(seg(v, 0.12, 0.46)));
-            return `M3.6 ${10 + dy}l1.6-5.4h13.6l1.6 5.4z`;
-          }}
-          {...solid}
-        />
-        <PopCircle p={p} a={0.42} b={0.6} cx={7.2} cy={10} r={1.7} />
-        <PopCircle p={p} a={0.5} b={0.68} cx={12} cy={10} r={1.7} />
-        <PopCircle p={p} a={0.58} b={0.76} cx={16.8} cy={10} r={1.7} />
-        <GrowRect p={p} a={0.55} b={0.72} x={10.1} y={14.8} w={3.8} h={5} from="bottom" />
-        <ARect animatedProps={door} x={10.1} y={14.8} height={5} rx={0.6} fill={ACTIVE} />
-      </>
-    );
-  },
+  Active: ({ p, size }) => (
+    <>
+      <Layer p={p} size={size} origin={[12, 19.8]} anim={growY(0, 0.24)}>
+        <Rect x={5.2} y={10} width={13.6} height={9.8} rx={1.2} fill={ACTIVE} />
+      </Layer>
+      <Layer p={p} size={size} anim={dropIn(0.12, 0.46, -9)}>
+        <Path d="M3.6 10l1.6-5.4h13.6l1.6 5.4z" {...solid} />
+      </Layer>
+      {[7.2, 12, 16.8].map((cx, i) => (
+        <Layer key={cx} p={p} size={size} origin={[cx, 10]} anim={popIn(0.42 + i * 0.08, 0.6 + i * 0.08)}>
+          <Circle cx={cx} cy={10} r={1.7} fill={DETAIL} />
+        </Layer>
+      ))}
+      <Layer p={p} size={size} origin={[12, 19.8]} anim={growY(0.55, 0.72)}>
+        <Rect x={10.1} y={14.8} width={3.8} height={5} rx={0.6} fill={DETAIL} />
+      </Layer>
+      {/* A teal panel slides aside to "open" the white doorway */}
+      <Layer p={p} size={size} origin={[10.1, 17.3]} anim={doorOpen}>
+        <Rect x={10.1} y={14.8} width={3.8} height={5} rx={0.6} fill={ACTIVE} />
+      </Layer>
+    </>
+  ),
 };
 
-// ── Cart: rolls in with spinning wheels, then a book drops into it ──
+// ── Cart: rolls in with turning wheels, then a book drops into it ──
 
 const cartDx = (v: number) => {
   "worklet";
   return -11 * (1 - backOut(seg(v, 0, 0.42)));
 };
-const Wheel = ({ p, cx }: { p: P; cx: number }) => {
-  const wheel = useAnimatedProps(() => ({ cx: cx + cartDx(p.value) }));
-  const spoke = useAnimatedProps(() => {
-    // Spoke angle follows the distance rolled, so the wheel really turns
-    const x = cx + cartDx(p.value);
-    const ang = (cartDx(p.value) / 1.9) * 1.0;
-    const l = 1.15;
-    return {
-      d: `M${x - l * Math.cos(ang)} ${19 - l * Math.sin(ang)}L${x + l * Math.cos(ang)} ${19 + l * Math.sin(ang)}`,
-    };
-  });
-  return (
-    <>
-      <ACircle animatedProps={wheel} cy={19} r={2} fill={ACTIVE} />
-      <APath animatedProps={spoke} stroke={DETAIL} strokeWidth={0.9} strokeLinecap="round" />
-    </>
-  );
+const rollIn: Anim = (v, k) => {
+  "worklet";
+  return { opacity: v > 0 ? 1 : 0, transform: [{ translateX: cartDx(v) * k }] };
+};
+// A wheel turns by the distance it rolled (radius 2 → 1 unit = 0.5 rad)
+const wheel: Anim = (v, k) => {
+  "worklet";
+  const dx = cartDx(v);
+  return { opacity: v > 0 ? 1 : 0, transform: [{ translateX: dx * k }, { rotate: `${(dx / 2) * 57.3}deg` }] };
 };
 const Cart: IconDef = {
   Outline: () => (
@@ -389,79 +353,75 @@ const Cart: IconDef = {
       <Circle cx={16.5} cy={19} r={1.5} {...outline} />
     </>
   ),
-  Active: ({ p }) => {
-    const book = useAnimatedProps(() => {
-      const t = seg(p.value, 0.5, 0.88);
-      return { y: -4 + 7 * bounceOut(t), opacity: t > 0 ? 1 : 0 };
-    });
-    return (
-      <>
-        {/* The book sits behind the basket's front edge */}
-        <ARect
-          animatedProps={book}
-          x={10.6}
-          width={4.6}
-          height={5.4}
-          rx={0.7}
-          fill={ACTIVE}
-          stroke={DETAIL}
-          strokeWidth={1}
-        />
-        <MovingPath
-          p={p}
-          d={(v: number) => {
-            "worklet";
-            const dx = cartDx(v);
-            return `M${3 + dx} 4.5h2.2l.8 3.2`;
-          }}
-          {...outline}
-          stroke={ACTIVE}
-        />
-        <MovingPath
-          p={p}
-          d={(v: number) => {
-            "worklet";
-            const dx = cartDx(v);
-            return `M${6 + dx} 7.5h14l-2 7.5h-10.5z`;
-          }}
-          {...solid}
-        />
-        <Wheel p={p} cx={9.5} />
-        <Wheel p={p} cx={16.5} />
-      </>
-    );
-  },
+  Active: ({ p, size }) => (
+    <>
+      {/* The book sits behind the basket's front edge */}
+      <Layer p={p} size={size} anim={dropIn(0.5, 0.88, -7)}>
+        <Rect x={10.6} y={3} width={4.6} height={5.4} rx={0.7} fill={ACTIVE} stroke={DETAIL} strokeWidth={1} />
+      </Layer>
+      <Layer p={p} size={size} anim={rollIn}>
+        <Path d="M3 4.5h2.2l.8 3.2" {...outline} stroke={ACTIVE} />
+        <Path d="M6 7.5h14l-2 7.5H7.5z" {...solid} />
+      </Layer>
+      {[9.5, 16.5].map((cx) => (
+        <Layer key={cx} p={p} size={size} origin={[cx, 19]} anim={wheel}>
+          <Circle cx={cx} cy={19} r={2} fill={ACTIVE} />
+          <Path d={`M${cx - 1.15} 19h2.3`} stroke={DETAIL} strokeWidth={0.9} strokeLinecap="round" />
+        </Layer>
+      ))}
+    </>
+  ),
 };
 
 // ── Orders: the receipt prints upward, lines write, then a tick is drawn ──
 
-const Tick = ({ p }: { p: P }) => {
-  const LEN = 9; // a little longer than the tick itself (~7.9)
-  const props = useAnimatedProps(() => ({ strokeDashoffset: LEN * (1 - easeOut(seg(p.value, 0.68, 0.95))) }));
-  return <APath animatedProps={props} d="M9.3 14.6l1.9 1.9 3.6-3.8" {...whiteLine} strokeDasharray={[LEN, LEN]} />;
+const PAPER = "M6.5 3.5h11v17l-2.2-1.4-1.9 1.4-1.4-1.4-1.4 1.4-1.9-1.4-2.2 1.4z";
+const print: Anim = (v) => {
+  "worklet";
+  const t = easeOut(seg(v, 0, 0.34));
+  return { opacity: t > 0 ? 1 : 0, transform: [{ scaleY: sc(t) }] };
+};
+const tickShow: Anim = (v) => {
+  "worklet";
+  return { opacity: v >= 0.66 ? 1 : 0 };
+};
+// A teal cover over the tick shrinks toward the right, so the tick "draws" left to right
+const tickWipe: Anim = (v) => {
+  "worklet";
+  const t = easeOut(seg(v, 0.68, 0.95));
+  return { opacity: v >= 0.66 && t < 1 ? 1 : 0, transform: [{ scaleX: sc(1 - t) }] };
 };
 const Orders: IconDef = {
   Outline: () => (
     <>
-      <Path d="M6.5 3.5h11v17l-2.2-1.4-1.9 1.4-1.4-1.4-1.4 1.4-1.9-1.4-2.2 1.4z" {...outline} />
+      <Path d={PAPER} {...outline} />
       <Path d="M9.2 8h5.6M9.2 11.5h5.6M9.2 15h3.4" {...outline} />
     </>
   ),
-  Active: ({ p }) => (
+  Active: ({ p, size }) => (
     <>
-      <MovingPath
-        p={p}
-        d={(v: number) => {
-          "worklet";
-          const t = easeOut(seg(v, 0, 0.34));
-          const dy = 9 * (1 - t);
-          return `M6.5 ${3.5 + dy}h11v${17 - dy}l-2.2-1.4-1.9 1.4-1.4-1.4-1.4 1.4-1.9-1.4-2.2 1.4z`;
-        }}
-        {...solid}
-      />
-      <GrowRect p={p} a={0.34} b={0.54} x={9} y={7.1} w={6} h={1.7} from="left" />
-      <GrowRect p={p} a={0.46} b={0.66} x={9} y={10.4} w={4.2} h={1.7} from="left" />
-      <Tick p={p} />
+      <Layer p={p} size={size} origin={[12, 20.5]} anim={print}>
+        <Path d={PAPER} {...solid} />
+      </Layer>
+      <Layer p={p} size={size} origin={[9, 8]} anim={growX(0.34, 0.54)}>
+        <Rect x={9} y={7.1} width={6} height={1.7} rx={0.85} fill={DETAIL} />
+      </Layer>
+      <Layer p={p} size={size} origin={[9, 11.3]} anim={growX(0.46, 0.66)}>
+        <Rect x={9} y={10.4} width={4.2} height={1.7} rx={0.85} fill={DETAIL} />
+      </Layer>
+      <Layer p={p} size={size} anim={tickShow}>
+        <Path
+          d="M9.3 14.6l1.9 1.9 3.6-3.8"
+          stroke={DETAIL}
+          strokeWidth={1.8}
+          strokeLinecap="round"
+          strokeLinejoin="round"
+          fill="none"
+        />
+      </Layer>
+      <Layer p={p} size={size} origin={[15.8, 14.8]} anim={tickWipe}>
+        <Rect x={8.2} y={12} width={7.6} height={5.6} fill={ACTIVE} />
+      </Layer>
     </>
   ),
 };
@@ -480,23 +440,38 @@ const ICONS: Record<string, IconDef> = {
 export const hasAnimatedIcon = (route: string) => route in ICONS;
 
 const AnimatedTabIcon = memo(({ route, focused, size }: { route: string; focused: boolean; size: number }) => {
-  // 0 → 1 plays the select story; it stays at 1 while the tab is selected
+  // p: 0 → 1 plays the select animation and stays at 1 while selected.
+  // sel: which version shows (1 = solid/animated, 0 = grey outline). Both stay mounted,
+  // so selecting a tab only starts an animation: nothing is created at tap time.
   const p = useSharedValue(focused ? 1 : 0);
+  const sel = useSharedValue(focused ? 1 : 0);
 
   useEffect(() => {
     if (focused) {
       p.value = 0;
+      sel.value = 1;
       p.value = withTiming(1, { duration: DURATION, easing: Easing.linear });
     } else {
-      p.value = 0; // straight back to the outline
+      sel.value = 0; // straight back to the outline
+      p.value = 0;
     }
-  }, [focused, p]);
+  }, [focused, p, sel]);
+
+  const outlineStyle = useAnimatedStyle(() => ({ opacity: 1 - sel.value }));
+  const activeStyle = useAnimatedStyle(() => ({ opacity: sel.value }));
 
   const { Outline, Active } = ICONS[route] ?? Home;
   return (
-    <Svg width={size} height={size} viewBox="0 0 24 24">
-      {focused ? <Active p={p} /> : <Outline />}
-    </Svg>
+    <View style={{ width: size, height: size }} pointerEvents="none">
+      <Animated.View style={[StyleSheet.absoluteFill, outlineStyle]}>
+        <Svg width={size} height={size} viewBox="0 0 24 24">
+          <Outline />
+        </Svg>
+      </Animated.View>
+      <Animated.View style={[StyleSheet.absoluteFill, activeStyle]}>
+        <Active p={p} size={size} />
+      </Animated.View>
+    </View>
   );
 });
 
